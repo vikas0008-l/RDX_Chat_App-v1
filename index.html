@@ -1,510 +1,457 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>WhatsApp — RDX</title>
-  <style>
-    :root {
-      --wa-green: #008069;
-      --wa-accent: #1daa61;
-      --wa-soft: #d9fdd3;
-      --wa-bg: #ffffff;
-      --wa-chat-bg: #efeae2;
-      --wa-text: #111b21;
-      --wa-muted: #667781;
-      --wa-border: #e9edef;
-      --wa-pill: #f0f2f5;
-      --wa-blue: #53bdeb;
+"""RDX Chat Per-User Named Storage Backend (JSON + Media).
+Run: pip install fastapi uvicorn && python main.py   (port 7870)
+"""
+import base64
+import hashlib
+import io
+import json
+import os
+import re
+import secrets
+import time
+import zipfile
+from typing import Optional
+
+from fastapi import FastAPI, Header, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, StreamingResponse
+from pydantic import BaseModel
+import uvicorn
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+CC = os.getenv("RDX_CC", "91")
+USERS_ROOT = os.path.join(BASE, "users_data")
+SESSIONS_FILE = os.path.join(BASE, "sessions.json")
+os.makedirs(USERS_ROOT, exist_ok=True)
+
+ALLOWED_EXTS = {
+    ".jpg": "photos",
+    ".jpeg": "photos",
+    ".png": "photos",
+    ".webp": "photos",
+    ".mp4": "videos",
+    ".mov": "videos",
+    ".webm": "videos",
+    ".mp3": "audio",
+    ".wav": "audio",
+    ".ogg": "audio",
+    ".m4a": "audio",
+    ".aac": "audio",
+    ".opus": "audio",
+}
+
+app = FastAPI(title="RDX Chat Per-User Backend")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+def norm_phone(p: str) -> str:
+    d = re.sub(r"\D", "", p or "")
+    if d.startswith("00"):
+        d = d[2:]
+    if len(d) == 11 and d[0] == "0":
+        d = d[1:]
+    if len(d) == 10:
+        d = CC + d
+    if not 8 <= len(d) <= 15:
+        raise HTTPException(400, "Invalid phone number")
+    return d
+
+
+def safe_name(name: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9_-]+", "_", (name or "user").strip()).strip("_")
+    return (cleaned[:32] or "user")
+
+
+def hash_pw(pw: str, salt: str) -> str:
+    return hashlib.pbkdf2_hmac("sha256", pw.encode("utf-8"), salt.encode("utf-8"), 100000).hex()
+
+
+def load_sessions() -> dict:
+    if not os.path.isfile(SESSIONS_FILE):
+        return {}
+    try:
+        with open(SESSIONS_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_sessions(data: dict) -> None:
+    tmp = SESSIONS_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, SESSIONS_FILE)
+
+
+def find_user_dir_by_phone(phone: str) -> Optional[str]:
+    if not os.path.isdir(USERS_ROOT):
+        return None
+    for entry in os.listdir(USERS_ROOT):
+        full = os.path.join(USERS_ROOT, entry)
+        if os.path.isdir(full) and entry.endswith(f"_{phone}"):
+            return full
+    return None
+
+
+def ensure_user_dir(name: str, phone: str) -> str:
+    existing = find_user_dir_by_phone(phone)
+    desired = os.path.join(USERS_ROOT, f"{safe_name(name)}_{phone}")
+    if existing and existing != desired:
+        try:
+            os.rename(existing, desired)
+        except Exception:
+            desired = existing
+    for sub in ("photos", "videos", "audio"):
+        os.makedirs(os.path.join(desired, sub), exist_ok=True)
+    return desired
+
+
+def user_json_path(udir: str, name: str, phone: str) -> str:
+    return os.path.join(udir, f"{safe_name(name)}_{phone}.json")
+
+
+def load_user_by_phone(phone: str) -> Optional[dict]:
+    udir = find_user_dir_by_phone(phone)
+    if not udir:
+        return None
+    for fname in os.listdir(udir):
+        if fname.endswith(f"_{phone}.json"):
+            fpath = os.path.join(udir, fname)
+            try:
+                with open(fpath, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    if isinstance(data, dict):
+                        return data
+            except Exception:
+                pass
+    return None
+
+
+def save_user_data(u: dict) -> None:
+    phone = u["phone"]
+    name = u.get("name", "user")
+    udir = ensure_user_dir(name, phone)
+    target_path = user_json_path(udir, name, phone)
+    # Remove stale json if name changed
+    for fname in os.listdir(udir):
+        if fname.endswith(f"_{phone}.json") and os.path.join(udir, fname) != target_path:
+            try:
+                os.remove(os.path.join(udir, fname))
+            except Exception:
+                pass
+    tmp = target_path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(u, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, target_path)
+
+
+def auth_phone(authorization: Optional[str]) -> str:
+    token = (authorization or "").replace("Bearer ", "").strip()
+    sessions = load_sessions()
+    phone = sessions.get(token)
+    if not phone or not load_user_by_phone(phone):
+        raise HTTPException(401, "Please login again")
+    return phone
+
+
+def media_category(ext: str, raw: bytes) -> tuple[str, str]:
+    ext = (ext or "").lower()
+    if ext not in ALLOWED_EXTS:
+        if raw[:2] == b"\xff\xd8":
+            ext = ".jpg"
+        elif raw[:8] == b"\x89PNG\r\n\x1a\n":
+            ext = ".png"
+        elif raw[:3] == b"ID3" or raw[:2] == b"\xff\xfb":
+            ext = ".mp3"
+        elif raw[:4] == b"OggS":
+            ext = ".ogg"
+        else:
+            ext = ".mp4"
+    cat = ALLOWED_EXTS[ext]
+    mtype = "image" if cat == "photos" else ("video" if cat == "videos" else "audio")
+    return ext, cat, mtype
+
+
+class RegisterReq(BaseModel):
+    phone: str
+    name: str
+    password: str
+    about: str = "Hey there! I am using WhatsApp"
+    avatar: str = ""
+
+
+class LoginReq(BaseModel):
+    phone: str
+    password: str
+
+
+class ProfileReq(BaseModel):
+    name: Optional[str] = None
+    about: Optional[str] = None
+    avatar: Optional[str] = None
+
+
+class ContactReq(BaseModel):
+    phone: str
+    name: str = ""
+
+
+class SendReq(BaseModel):
+    to: str
+    text: str = ""
+    media: str = ""
+    mediaType: str = ""
+
+
+class StoryReq(BaseModel):
+    media: str
+    mediaType: str = "image"
+    caption: str = ""
+
+
+class UploadReq(BaseModel):
+    data: str
+    filename: str = "file.bin"
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True, "port": 7870, "mode": "per-user-json"}
+
+
+@app.post("/api/register")
+def register(req: RegisterReq):
+    phone = norm_phone(req.phone)
+    name = (req.name or "").strip()[:60]
+    pw = req.password or ""
+    if not name:
+        raise HTTPException(400, "Name is required")
+    if len(pw) < 4:
+        raise HTTPException(400, "Password must be at least 4 characters")
+
+    if load_user_by_phone(phone):
+        raise HTTPException(409, "Number already registered")
+
+    salt = secrets.token_hex(8)
+    user_obj = {
+        "phone": phone,
+        "name": name,
+        "about": (req.about or "Hey there! I am using WhatsApp").strip()[:140],
+        "salt": salt,
+        "password_hash": hash_pw(pw, salt),
+        "avatar": req.avatar or "",
+        "contacts": [],
+        "messages": [],
+        "stories": [],
+        "created_at": time.time(),
+        "last_login": time.time(),
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
-    body { background: #e9edef; color: var(--wa-text); display: flex; justify-content: center; height: 100dvh; overflow: hidden; }
-    .app { width: 100%; max-width: 480px; height: 100dvh; background: var(--wa-bg); display: flex; flex-direction: column; position: relative; box-shadow: 0 0 24px rgba(0,0,0,0.12); }
+    save_user_data(user_obj)
 
-    .setup { position: absolute; inset: 0; background: #fff; z-index: 200; display: flex; flex-direction: column; justify-content: space-between; padding: 28px 22px 24px; }
-    .setup.hidden { display: none; }
-    .dots { display: flex; justify-content: center; gap: 8px; margin-bottom: 24px; }
-    .dot { width: 8px; height: 8px; border-radius: 50%; background: #d9dee2; }
-    .dot.active { width: 24px; border-radius: 8px; background: var(--wa-accent); }
-    .step { display: none; flex-direction: column; align-items: center; }
-    .step.active { display: flex; }
-    .step h2 { font-size: 22px; color: var(--wa-green); margin-bottom: 6px; text-align: center; }
-    .step p { font-size: 13.5px; color: var(--wa-muted); margin-bottom: 24px; text-align: center; }
-    .line-input { width: 100%; border: none; border-bottom: 2px solid var(--wa-accent); padding: 12px 6px; font-size: 16px; text-align: center; outline: none; margin-bottom: 16px; }
-    .dp-pick { width: 124px; height: 124px; border-radius: 50%; background: var(--wa-pill); border: 3px solid var(--wa-accent); display: flex; align-items: center; justify-content: center; font-size: 38px; overflow: hidden; cursor: pointer; margin-bottom: 14px; }
-    .dp-pick img { width: 100%; height: 100%; object-fit: cover; }
-    .btn { width: 100%; padding: 13px; border: none; border-radius: 24px; background: var(--wa-accent); color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
-    .btn-ghost { background: var(--wa-pill); color: var(--wa-text); margin-top: 8px; }
+    token = secrets.token_hex(24)
+    sessions = load_sessions()
+    sessions[token] = phone
+    save_sessions(sessions)
+    return {"token": token, "phone": phone, "name": name, "about": user_obj["about"], "avatar": user_obj["avatar"]}
 
-    .header { background: var(--wa-green); color: #fff; padding: 12px 14px 0; }
-    .header-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-    .header-title { font-size: 20px; font-weight: 700; }
-    .icon-btn { background: none; border: none; color: #fff; font-size: 19px; cursor: pointer; padding: 4px 6px; }
-    .tabs { display: flex; }
-    .tab { flex: 1; text-align: center; padding: 11px 0; font-size: 13px; font-weight: 700; color: rgba(255,255,255,0.75); border-bottom: 3px solid transparent; cursor: pointer; }
-    .tab.active { color: #fff; border-bottom-color: #fff; }
 
-    .content { flex: 1; overflow-y: auto; background: #fff; position: relative; }
-    .view { display: none; padding-bottom: 84px; }
-    .view.active { display: block; }
-    .search-wrap { padding: 8px 12px; border-bottom: 1px solid var(--wa-border); }
-    .search { width: 100%; border: none; background: var(--wa-pill); padding: 9px 14px; border-radius: 20px; font-size: 14px; outline: none; }
+@app.post("/api/login")
+def login(req: LoginReq):
+    phone = norm_phone(req.phone)
+    u = load_user_by_phone(phone)
+    if not isinstance(u, dict):
+        raise HTTPException(401, "Wrong number or password")
+    salt = u.get("salt") or ""
+    pw_hash = u.get("password_hash") or ""
+    if not salt or not pw_hash or not secrets.compare_digest(hash_pw(req.password or "", salt), pw_hash):
+        raise HTTPException(401, "Wrong number or password")
 
-    .row { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-bottom: 1px solid #f4f6f7; cursor: pointer; }
-    .row:active { background: #f5f6f6; }
-    .avatar { width: 50px; height: 50px; border-radius: 50%; background: #dfe5e7; display: flex; align-items: center; justify-content: center; font-weight: 700; color: var(--wa-green); overflow: hidden; flex-shrink: 0; }
-    .avatar img { width: 100%; height: 100%; object-fit: cover; }
-    .row-main { flex: 1; min-width: 0; }
-    .row-top { display: flex; justify-content: space-between; align-items: center; }
-    .row-name { font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .row-time { font-size: 11.5px; color: var(--wa-muted); }
-    .row-sub { font-size: 13px; color: var(--wa-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+    u["last_login"] = time.time()
+    save_user_data(u)
 
-    .story-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; padding: 12px; }
-    .story-card { height: 175px; border-radius: 14px; position: relative; overflow: hidden; background: #202c33; color: #fff; cursor: pointer; display: flex; align-items: flex-end; padding: 10px; }
-    .story-card img, .story-card video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-    .story-card .grad { position: absolute; inset: 0; background: linear-gradient(transparent 45%, rgba(0,0,0,0.72)); }
-    .story-card span { position: relative; z-index: 2; font-size: 13px; font-weight: 600; }
+    token = secrets.token_hex(24)
+    sessions = load_sessions()
+    sessions[token] = phone
+    save_sessions(sessions)
+    return {"token": token, "phone": phone, "name": u.get("name", ""), "about": u.get("about", ""), "avatar": u.get("avatar", "")}
 
-    .profile-box { padding: 20px 16px; display: flex; flex-direction: column; gap: 12px; }
-    .profile-center { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-bottom: 6px; }
-    .profile-center .avatar { width: 96px; height: 96px; border: 2px solid var(--wa-accent); }
-    .field label { display: block; font-size: 12px; color: var(--wa-muted); font-weight: 600; margin-bottom: 4px; }
-    .field input { width: 100%; padding: 10px 12px; border: 1px solid #d1d7db; border-radius: 10px; font-size: 14.5px; }
 
-    .fab { position: absolute; right: 16px; bottom: 18px; width: 54px; height: 54px; border-radius: 16px; border: none; background: var(--wa-accent); color: #fff; font-size: 24px; cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,0.18); }
-
-    .screen { position: absolute; inset: 0; background: var(--wa-chat-bg); display: none; flex-direction: column; z-index: 80; }
-    .screen.open { display: flex; }
-    .chat-top { background: var(--wa-green); color: #fff; padding: 10px 12px; display: flex; align-items: center; gap: 10px; }
-    .chat-top .avatar { width: 38px; height: 38px; }
-    .msgs { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
-    .bubble { max-width: 80%; padding: 8px 10px 6px; border-radius: 10px; font-size: 14.5px; box-shadow: 0 1px 1px rgba(0,0,0,0.08); }
-    .bubble.me { align-self: flex-end; background: var(--wa-soft); }
-    .bubble.other { align-self: flex-start; background: #fff; }
-    .bubble img, .bubble video { max-width: 100%; border-radius: 8px; display: block; margin-bottom: 5px; max-height: 260px; object-fit: cover; }
-    .meta { display: flex; justify-content: flex-end; gap: 4px; font-size: 10.5px; color: var(--wa-muted); margin-top: 3px; }
-    .tick.read { color: var(--wa-blue); }
-    .composer { padding: 8px 10px; display: flex; gap: 6px; align-items: center; background: #f0f2f5; }
-    .composer input[type="text"] { flex: 1; border: none; outline: none; padding: 11px 14px; border-radius: 22px; background: #fff; font-size: 14.5px; }
-    .send { width: 42px; height: 42px; border-radius: 50%; border: none; background: var(--wa-accent); color: #fff; font-size: 16px; cursor: pointer; }
-
-    .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.45); display: none; align-items: center; justify-content: center; padding: 20px; z-index: 120; }
-    .modal-bg.open { display: flex; }
-    .modal { background: #fff; width: 100%; max-width: 400px; border-radius: 16px; padding: 20px; }
-    .modal input { width: 100%; padding: 10px 12px; border: 1px solid #d1d7db; border-radius: 10px; margin-bottom: 10px; }
-    .empty { padding: 30px 18px; text-align: center; color: var(--wa-muted); font-size: 13.5px; }
-  </style>
-</head>
-<body>
-  <div class="app">
-    <div id="setup" class="setup hidden">
-      <div>
-        <div class="dots">
-          <div class="dot active" id="d1"></div>
-          <div class="dot" id="d2"></div>
-          <div class="dot" id="d3"></div>
-          <div class="dot" id="d4"></div>
-        </div>
-        <div class="step active" id="s1">
-          <h2>Enter your name</h2>
-          <p>Step 1 of 4</p>
-          <input class="line-input" id="in-name" placeholder="Your name" />
-        </div>
-        <div class="step" id="s2">
-          <h2>Enter your phone number</h2>
-          <p>Step 2 of 4</p>
-          <input class="line-input" id="in-phone" type="tel" placeholder="+91 98765 43210" />
-        </div>
-        <div class="step" id="s3">
-          <h2>Add profile photo (DP)</h2>
-          <p>Step 3 of 4 — Tap circle to choose DP</p>
-          <div class="dp-pick" id="in-dp-box" onclick="document.getElementById('in-dp-file').click()">👤</div>
-          <input type="file" id="in-dp-file" accept="image/*" hidden onchange="pickSetupDp(event)" />
-        </div>
-        <div class="step" id="s4">
-          <h2>Enter Backend URL</h2>
-          <p>Step 4 of 4 — Paste ngrok / server URL</p>
-          <input class="line-input" id="in-url" type="url" placeholder="http://127.0.0.1:7870" />
-        </div>
-      </div>
-      <div>
-        <button class="btn" id="setup-next" onclick="nextStep()">Next</button>
-        <button class="btn btn-ghost" id="setup-back" style="display:none;" onclick="prevStep()">Back</button>
-      </div>
-    </div>
-
-    <div class="header">
-      <div class="header-top">
-        <div class="header-title">WhatsApp</div>
-        <div>
-          <button class="icon-btn" title="Add Contact" onclick="openAddContact()">➕</button>
-          <button class="icon-btn" title="Profile Settings" onclick="switchTab('profile')">⚙️</button>
-        </div>
-      </div>
-      <div class="tabs">
-        <div class="tab active" data-tab="chats" onclick="switchTab('chats')">CHATS</div>
-        <div class="tab" data-tab="status" onclick="switchTab('status')">STATUS</div>
-        <div class="tab" data-tab="profile" onclick="switchTab('profile')">PROFILE</div>
-      </div>
-    </div>
-
-    <div class="content">
-      <div id="view-chats" class="view active">
-        <div class="search-wrap"><input class="search" id="search" placeholder="Search contacts or messages..." oninput="renderChats()" /></div>
-        <div id="chats-list"></div>
-      </div>
-
-      <div id="view-status" class="view">
-        <div class="row" onclick="document.getElementById('story-input').click()">
-          <div class="avatar" id="my-story-dp">+</div>
-          <div class="row-main">
-            <div class="row-name">My Status</div>
-            <div class="row-sub">Tap to add photo or video story</div>
-          </div>
-        </div>
-        <input type="file" id="story-input" accept="image/*,video/*" hidden onchange="addStory(event)" />
-        <div class="story-grid" id="story-grid"></div>
-      </div>
-
-      <div id="view-profile" class="view">
-        <div class="profile-box">
-          <div class="profile-center">
-            <div class="avatar" id="prof-dp" onclick="document.getElementById('prof-dp-file').click()"></div>
-            <input type="file" id="prof-dp-file" accept="image/*" hidden onchange="editProfileDp(event)" />
-            <button class="btn" style="max-width:200px;padding:9px;" onclick="document.getElementById('prof-dp-file').click()">Change DP</button>
-          </div>
-          <div class="field"><label>Owner Name</label><input id="prof-name" /></div>
-          <div class="field"><label>Phone Number</label><input id="prof-phone" /></div>
-          <div class="field"><label>About</label><input id="prof-about" /></div>
-          <div class="field"><label>Backend URL</label><input id="prof-url" /></div>
-          <button class="btn" onclick="saveProfile()">Save Profile</button>
-          <button class="btn" onclick="downloadOwnerBackup()">Owner Backup (ZIP)</button>
-          <button class="btn btn-ghost" onclick="resetSetup()">Reset Setup</button>
-        </div>
-      </div>
-    </div>
-
-    <button class="fab" id="fab" onclick="openAddContact()">💬</button>
-
-    <div id="chat-screen" class="screen">
-      <div class="chat-top">
-        <button class="icon-btn" onclick="closeChat()">←</button>
-        <div class="avatar" id="chat-av"></div>
-        <div style="flex:1;min-width:0;">
-          <div id="chat-name" style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
-          <div id="chat-phone" style="font-size:12px;opacity:0.85;"></div>
-        </div>
-      </div>
-      <div class="msgs" id="msgs"></div>
-      <div class="composer">
-        <button class="icon-btn" style="color:#54656f;" onclick="document.getElementById('media-input').click()">📎</button>
-        <input type="file" id="media-input" accept="image/*,video/*" hidden onchange="sendMedia(event)" />
-        <input type="text" id="msg-text" placeholder="Type a message" onkeydown="if(event.key==='Enter') sendText()" />
-        <button class="send" onclick="sendText()">➤</button>
-      </div>
-    </div>
-
-    <div id="add-modal" class="modal-bg">
-      <div class="modal">
-        <h3 style="margin-bottom:10px;">Add Contact</h3>
-        <input id="c-name" placeholder="Contact Name" />
-        <input id="c-phone" type="tel" placeholder="Phone Number" />
-        <button class="btn" onclick="saveContact()">Save & Chat</button>
-        <button class="btn btn-ghost" onclick="closeAddContact()">Cancel</button>
-      </div>
-    </div>
-  </div>
-
-  <script>
-    const KEY = "wa_rdx_state_v1";
-    const TOKEN_KEY = "wa_rdx_token";
-    const state = JSON.parse(localStorage.getItem(KEY) || "null") || {
-      me: null,
-      contacts: [],
-      stories: [],
-      messages: {}
-    };
-
-    let step = 1;
-    let tempDp = "";
-    let activeContact = null;
-
-    function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
-
-    function avatarEl(name, dp) {
-      const div = document.createElement("div");
-      div.className = "avatar";
-      if (dp) {
-        const img = document.createElement("img");
-        img.src = dp;
-        div.appendChild(img);
-      } else {
-        div.textContent = (name || "U").slice(0, 2).toUpperCase();
-      }
-      return div;
-    }
-
-    function checkSetup() {
-      const el = document.getElementById("setup");
-      if (!state.me || !state.me.name || !state.me.phone || !state.me.url) {
-        el.classList.remove("hidden");
-        renderStep();
-      } else {
-        el.classList.add("hidden");
-      }
-    }
-    function renderStep() {
-      for (let i = 1; i <= 4; i++) {
-        document.getElementById(`s${i}`).classList.toggle("active", i === step);
-        document.getElementById(`d${i}`).classList.toggle("active", i === step);
-      }
-      document.getElementById("setup-next").textContent = step === 4 ? "Enter WhatsApp" : "Next";
-      document.getElementById("setup-back").style.display = step > 1 ? "block" : "none";
-    }
-    async function nextStep() {
-      if (step === 1 && !document.getElementById("in-name").value.trim()) return alert("Name daalo");
-      if (step === 2 && !document.getElementById("in-phone").value.trim()) return alert("Number daalo");
-      if (step < 4) { step++; renderStep(); return; }
-
-      const url = document.getElementById("in-url").value.trim();
-      if (!url) return alert("Backend URL daalo");
-
-      state.me = {
-        name: document.getElementById("in-name").value.trim(),
-        phone: document.getElementById("in-phone").value.trim(),
-        dp: tempDp,
-        about: "Hey there! I am using WhatsApp",
-        url: url.replace(/\/+$/, "")
-      };
-      save();
-
-      // Best-effort register/login on backend so token works for /api/backup/export
-      const pw = "rdx_" + state.me.phone.replace(/\D/g, "").slice(-6).padEnd(6, "0");
-      try {
-        let res = await fetch(`${state.me.url}/api/register`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ phone: state.me.phone, name: state.me.name, password: pw, about: state.me.about, avatar: state.me.dp })
-        });
-        if (res.status === 409) {
-          res = await fetch(`${state.me.url}/api/login`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ phone: state.me.phone, password: pw })
-          });
-        }
-        if (res.ok) {
-          const d = await res.json();
-          if (d.token) localStorage.setItem(TOKEN_KEY, d.token);
-        }
-      } catch (_) {}
-
-      checkSetup();
-      renderAll();
-    }
-    function prevStep() { if (step > 1) { step--; renderStep(); } }
-    function pickSetupDp(e) {
-      const f = e.target.files[0]; if (!f) return;
-      const r = new FileReader();
-      r.onload = () => { tempDp = r.result; document.getElementById("in-dp-box").innerHTML = `<img src="${r.result}" />`; };
-      r.readAsDataURL(f);
-    }
-    function resetSetup() { state.me = null; step = 1; tempDp = ""; save(); checkSetup(); }
-
-    function switchTab(tab) {
-      document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === tab));
-      document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
-      document.getElementById(`view-${tab}`).classList.add("active");
-      document.getElementById("fab").style.display = tab === "chats" ? "block" : "none";
-      if (tab === "profile") fillProfile();
+@app.get("/api/me")
+def get_me(authorization: Optional[str] = Header(None)):
+    phone = auth_phone(authorization)
+    u = load_user_by_phone(phone)
+    return {
+        "phone": phone,
+        "name": u.get("name", ""),
+        "about": u.get("about", ""),
+        "avatar": u.get("avatar", ""),
+        "contacts": u.get("contacts", []),
+        "stories": u.get("stories", []),
     }
 
-    function openAddContact() { document.getElementById("add-modal").classList.add("open"); }
-    function closeAddContact() { document.getElementById("add-modal").classList.remove("open"); }
-    function saveContact() {
-      const name = document.getElementById("c-name").value.trim();
-      const phone = document.getElementById("c-phone").value.trim();
-      if (!name || !phone) return alert("Name aur number daalo");
-      const c = { id: phone, name, phone, dp: "" };
-      if (!state.contacts.some(x => x.phone === phone)) state.contacts.unshift(c);
-      save();
-      document.getElementById("c-name").value = "";
-      document.getElementById("c-phone").value = "";
-      closeAddContact();
-      renderChats();
-      openChat(c);
+
+@app.put("/api/me")
+def update_me(req: ProfileReq, authorization: Optional[str] = Header(None)):
+    phone = auth_phone(authorization)
+    u = load_user_by_phone(phone)
+    if req.name is not None and req.name.strip():
+        u["name"] = req.name.strip()[:60]
+    if req.about is not None:
+        u["about"] = req.about.strip()[:140]
+    if req.avatar is not None:
+        u["avatar"] = req.avatar
+    save_user_data(u)
+    return {"ok": True, "phone": phone, "name": u["name"], "about": u["about"], "avatar": u["avatar"]}
+
+
+@app.post("/api/contacts")
+def add_contact(req: ContactReq, authorization: Optional[str] = Header(None)):
+    phone = auth_phone(authorization)
+    target = norm_phone(req.phone)
+    name = (req.name or target).strip()[:60]
+    u = load_user_by_phone(phone)
+    contacts = [c for c in u.get("contacts", []) if c.get("phone") != target]
+    contacts.insert(0, {"phone": target, "name": name, "added_at": time.time()})
+    u["contacts"] = contacts
+    save_user_data(u)
+    return {"ok": True, "contacts": u["contacts"]}
+
+
+@app.post("/api/upload")
+def upload_media(req: UploadReq, authorization: Optional[str] = Header(None)):
+    phone = auth_phone(authorization)
+    u = load_user_by_phone(phone)
+    raw_b64 = req.data.split(",", 1)[-1]
+    try:
+        raw = base64.b64decode(raw_b64, validate=False)
+    except Exception:
+        raise HTTPException(400, "Invalid media data")
+    if len(raw) > 100_000_000:
+        raise HTTPException(400, "File too large (max 100 MB)")
+
+    raw_ext = os.path.splitext(req.filename or "")[1].lower()
+    ext, cat, mtype = media_category(raw_ext, raw)
+    udir = ensure_user_dir(u.get("name", "user"), phone)
+    ts_tag = int(time.time())
+    uid = secrets.token_hex(6)
+    fname = f"{safe_name(u.get('name', 'user'))}_{ts_tag}_{uid}{ext}"
+    out_path = os.path.join(udir, cat, fname)
+    with open(out_path, "wb") as f:
+        f.write(raw)
+
+    media_url = f"/media/{phone}/{cat}/{fname}"
+    return {"ok": True, "media": media_url, "mediaType": mtype, "filename": fname}
+
+
+@app.get("/media/{phone}/{cat}/{fname}")
+def serve_media(phone: str, cat: str, fname: str):
+    if cat not in ("photos", "videos", "audio"):
+        raise HTTPException(404, "Not found")
+    if not re.fullmatch(r"[A-Za-z0-9_-]+_\d+_[0-9a-f]{12}\.(jpg|jpeg|png|webp|mp4|mov|webm|mp3|wav|ogg|m4a|aac|opus)", fname):
+        raise HTTPException(404, "Not found")
+    udir = find_user_dir_by_phone(re.sub(r"\D", "", phone))
+    if not udir:
+        raise HTTPException(404, "Not found")
+    fpath = os.path.join(udir, cat, fname)
+    if not os.path.isfile(fpath):
+        raise HTTPException(404, "Not found")
+    return FileResponse(fpath)
+
+
+@app.post("/api/send")
+def send_msg(req: SendReq, authorization: Optional[str] = Header(None)):
+    sender = auth_phone(authorization)
+    rcpt = norm_phone(req.to)
+    text = (req.text or "").strip()
+    media = (req.media or "").strip()
+    if not text and not media:
+        raise HTTPException(400, "Message empty")
+
+    sender_user = load_user_by_phone(sender)
+    mtype = req.mediaType or (
+        "video" if media.endswith((".mp4", ".mov", ".webm"))
+        else ("audio" if media.endswith((".mp3", ".wav", ".ogg", ".m4a", ".aac", ".opus")) else ("image" if media else ""))
+    )
+
+    msg = {
+        "id": secrets.token_hex(8),
+        "from": sender,
+        "from_name": sender_user.get("name", sender),
+        "to": rcpt,
+        "text": text,
+        "media": media,
+        "mediaType": mtype,
+        "ts": time.time(),
+        "status": "sent",
+    }
+    sender_user.setdefault("messages", []).append(msg)
+    save_user_data(sender_user)
+
+    rcpt_user = load_user_by_phone(rcpt)
+    if rcpt_user:
+        rcpt_user.setdefault("messages", []).append({**msg, "status": "delivered"})
+        save_user_data(rcpt_user)
+
+    return {"ok": True, "message": msg}
+
+
+@app.post("/api/stories")
+def add_story(req: StoryReq, authorization: Optional[str] = Header(None)):
+    phone = auth_phone(authorization)
+    u = load_user_by_phone(phone)
+    story = {
+        "id": secrets.token_hex(8),
+        "media": req.media,
+        "mediaType": req.mediaType or "image",
+        "caption": (req.caption or "").strip()[:160],
+        "ts": time.time(),
+    }
+    u.setdefault("stories", []).insert(0, story)
+    save_user_data(u)
+    return {"ok": True, "stories": u["stories"]}
+
+
+@app.get("/api/sync")
+def sync_data(authorization: Optional[str] = Header(None)):
+    phone = auth_phone(authorization)
+    u = load_user_by_phone(phone)
+    return {
+        "phone": phone,
+        "name": u.get("name", ""),
+        "about": u.get("about", ""),
+        "avatar": u.get("avatar", ""),
+        "contacts": u.get("contacts", []),
+        "messages": u.get("messages", []),
+        "stories": u.get("stories", []),
     }
 
-    function renderChats() {
-      const q = (document.getElementById("search").value || "").toLowerCase();
-      const list = document.getElementById("chats-list");
-      list.innerHTML = "";
-      const items = state.contacts.filter(c => c.name.toLowerCase().includes(q) || c.phone.includes(q));
-      if (!items.length) {
-        list.innerHTML = `<div class="empty">Koi contact nahi hai. Upar <b>+</b> dabakar number add karo.</div>`;
-        return;
-      }
-      items.forEach(c => {
-        const row = document.createElement("div");
-        row.className = "row";
-        row.onclick = () => openChat(c);
-        const msgs = state.messages[c.id] || [];
-        const last = msgs[msgs.length - 1];
-        const sub = last ? (last.mediaType === "video" ? "🎥 Video" : last.mediaType === "image" ? "📷 Photo" : last.text) : c.phone;
-        row.append(avatarEl(c.name, c.dp));
-        const main = document.createElement("div");
-        main.className = "row-main";
-        main.innerHTML = `<div class="row-top"><div class="row-name">${c.name}</div><div class="row-time">${last ? last.time : ""}</div></div><div class="row-sub">${sub}</div>`;
-        row.append(main);
-        list.append(row);
-      });
-    }
 
-    function openChat(c) {
-      activeContact = c;
-      document.getElementById("chat-name").textContent = c.name;
-      document.getElementById("chat-phone").textContent = c.phone;
-      const av = document.getElementById("chat-av");
-      av.replaceWith(avatarEl(c.name, c.dp));
-      document.querySelector(".chat-top .avatar").id = "chat-av";
-      renderMsgs();
-      document.getElementById("chat-screen").classList.add("open");
-    }
-    function closeChat() { document.getElementById("chat-screen").classList.remove("open"); activeContact = null; }
+@app.get("/api/backup/export")
+def export_backup(authorization: Optional[str] = Header(None)):
+    phone = auth_phone(authorization)
+    u = load_user_by_phone(phone)
+    udir = ensure_user_dir(u.get("name", "user"), phone)
+    mem = io.BytesIO()
+    with zipfile.ZipFile(mem, "w", zipfile.ZIP_DEFLATED) as zf:
+        for root, _, files in os.walk(udir):
+            for fname in files:
+                full = os.path.join(root, fname)
+                zf.write(full, os.path.relpath(full, udir))
+    mem.seek(0)
+    return StreamingResponse(
+        mem,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name(u.get("name", "user"))}_{phone}_backup.zip"'},
+    )
 
-    function renderMsgs() {
-      const box = document.getElementById("msgs");
-      const list = state.messages[activeContact?.id] || [];
-      box.innerHTML = list.map(m => {
-        const mediaHtml = m.mediaUrl
-          ? (m.mediaType === "video" ? `<video src="${m.mediaUrl}" controls></video>` : `<img src="${m.mediaUrl}" />`)
-          : "";
-        return `
-          <div class="bubble ${m.from}">
-            ${mediaHtml}
-            ${m.text ? `<div>${m.text}</div>` : ""}
-            <div class="meta"><span>${m.time}</span>${m.from === "me" ? `<span class="tick ${m.status === "read" ? "read" : ""}">${m.status === "read" ? "✓✓" : "✓"}</span>` : ""}</div>
-          </div>
-        `;
-      }).join("");
-      box.scrollTop = box.scrollHeight;
-    }
 
-    async function pushMessage(msg) {
-      if (!activeContact) return;
-      const id = activeContact.id;
-      if (!state.messages[id]) state.messages[id] = [];
-      state.messages[id].push(msg);
-      save();
-      renderMsgs();
-      renderChats();
-
-      const token = localStorage.getItem(TOKEN_KEY) || "";
-      if (state.me?.url) {
-        fetch(`${state.me.url}/api/send`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(token ? { Authorization: `Bearer ${token}` } : {})
-          },
-          body: JSON.stringify({ to: activeContact.phone, text: msg.text || "", media: msg.mediaUrl || "", mediaType: msg.mediaType || "" })
-        }).catch(() => {});
-      }
-      setTimeout(() => { msg.status = "read"; save(); if (activeContact?.id === id) renderMsgs(); }, 800);
-    }
-
-    function sendText() {
-      const inp = document.getElementById("msg-text");
-      const text = inp.value.trim();
-      if (!text || !activeContact) return;
-      inp.value = "";
-      pushMessage({ from: "me", text, time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), status: "sent" });
-    }
-
-    function sendMedia(e) {
-      const f = e.target.files[0]; if (!f || !activeContact) return;
-      const type = f.type.startsWith("video/") ? "video" : "image";
-      const r = new FileReader();
-      r.onload = () => {
-        pushMessage({
-          from: "me",
-          text: "",
-          mediaType: type,
-          mediaUrl: r.result,
-          time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-          status: "sent"
-        });
-      };
-      r.readAsDataURL(f);
-    }
-
-    function addStory(e) {
-      const f = e.target.files[0]; if (!f) return;
-      const type = f.type.startsWith("video/") ? "video" : "image";
-      const r = new FileReader();
-      r.onload = () => {
-        state.stories.unshift({ name: state.me?.name || "Me", type, url: r.result, time: "Just now" });
-        save();
-        renderStories();
-      };
-      r.readAsDataURL(f);
-    }
-    function renderStories() {
-      const grid = document.getElementById("story-grid");
-      grid.innerHTML = state.stories.map(s => `
-        <div class="story-card">
-          ${s.type === "video" ? `<video src="${s.url}" controls muted></video>` : `<img src="${s.url}" />`}
-          <div class="grad"></div>
-          <span>${s.name} • ${s.time}</span>
-        </div>
-      `).join("");
-    }
-
-    function fillProfile() {
-      if (!state.me) return;
-      const av = document.getElementById("prof-dp");
-      av.replaceWith(avatarEl(state.me.name, state.me.dp));
-      document.querySelector(".profile-center .avatar").id = "prof-dp";
-      document.getElementById("prof-name").value = state.me.name || "";
-      document.getElementById("prof-phone").value = state.me.phone || "";
-      document.getElementById("prof-about").value = state.me.about || "";
-      document.getElementById("prof-url").value = state.me.url || "";
-    }
-    function editProfileDp(e) {
-      const f = e.target.files[0]; if (!f || !state.me) return;
-      const r = new FileReader();
-      r.onload = () => { state.me.dp = r.result; save(); fillProfile(); };
-      r.readAsDataURL(f);
-    }
-    function saveProfile() {
-      if (!state.me) return;
-      state.me.name = document.getElementById("prof-name").value.trim() || state.me.name;
-      state.me.phone = document.getElementById("prof-phone").value.trim() || state.me.phone;
-      state.me.about = document.getElementById("prof-about").value.trim();
-      state.me.url = (document.getElementById("prof-url").value.trim() || state.me.url).replace(/\/+$/, "");
-      save();
-      alert("Profile saved");
-    }
-
-    async function downloadOwnerBackup() {
-      if (!state.me?.url) return alert("Backend URL set karo");
-      const token = localStorage.getItem(TOKEN_KEY) || "";
-      const res = await fetch(`${state.me.url}/api/backup/export`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {}
-      });
-      if (!res.ok) return alert("Backup download failed (login token check karo)");
-      const blob = await res.blob();
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = `rdx_owner_backup_${state.me.phone || "user"}.zip`;
-      a.click();
-      URL.revokeObjectURL(a.href);
-    }
-
-    function renderAll() { renderChats(); renderStories(); fillProfile(); }
-    checkSetup();
-    renderAll();
-  </script>
-</body>
-</html>
+if __name__ == "__main__":
+    print("[RDX Chat Per-User] Running on http://127.0.0.1:7870 ...")
+    uvicorn.run("main:app", host="0.0.0.0", port=int(os.getenv("PORT", "7870")))
