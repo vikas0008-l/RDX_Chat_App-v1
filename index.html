@@ -16,7 +16,7 @@ html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font:var(-
 .top h1{font-size:20px;margin:0;flex:1}.top .tt{flex:1;min-width:0}.top .tt b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.top small{color:var(--dim);font-size:12px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .ib{width:44px;height:44px;border-radius:50%;font-size:22px;display:grid;place-items:center;color:var(--topt)}.ib:active{background:#0001}
-.av{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:700;font-size:19px;flex:none}
+.av{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:700;font-size:19px;flex:none}.av.owner-av{object-fit:cover;background-size:cover;background-position:center;border:2px solid var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 18%,transparent)}
 #chats{flex:1;overflow:auto}
 .row{display:flex;gap:12px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}.row:active{background:var(--panel)}
 .row .mid{flex:1;min-width:0}.row .mid b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row .mid span{display:block;color:var(--dim);font-size:.9em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -108,7 +108,7 @@ input[type=range]{width:100%}
     <div style="color:var(--dim);font-size:14px;word-break:break-all" id="acc"></div>
     <div class="sec">Backup</div>
     <div class="row" style="justify-content:space-between;padding:4px 0"><span>Back up my chats on server</span><input type="checkbox" id="bk-on" style="width:22px;height:22px"></div>
-    <div style="color:var(--dim);font-size:13px;margin-top:4px">Only your own messages, contacts and profile are included. No one else can see or download this file.</div>
+    <div style="color:var(--dim);font-size:13px;margin-top:4px">Your chats and contacts are stored in your own server folder. Download creates a ZIP with your profile, messages, contacts and saved photos.</div>
     <button class="btn alt" id="bk-dl" style="margin-top:10px">Download my backup</button>
     <button class="btn alt" id="logout" style="color:#d93025">Logout</button>
   </div>
@@ -169,9 +169,10 @@ async function api(path,o={}){
   return j;
 }
 const fmtPhone=p=>p.length===12&&p.startsWith('91')?'+91 '+p.slice(2,7)+' '+p.slice(7):'+'+p;
-const nameOf=p=>(S.contacts[p]&&S.contacts[p].name)||(S.peers[p]?'~'+S.peers[p].name:fmtPhone(p));
+const OWNER_DISPLAY_NAME='Vikas RDX Owner Help';
+const nameOf=p=>p===S.ownerPhone?OWNER_DISPLAY_NAME:((S.contacts[p]&&S.contacts[p].name)||(S.peers[p]?'~'+S.peers[p].name:fmtPhone(p)));
 const hue=p=>{let h=0;for(const c of p)h=(h*31+c.charCodeAt(0))%360;return h};
-const avatar=(el,p)=>{el.style.background=`hsl(${hue(p)},45%,42%)`;el.textContent=(nameOf(p).replace(/^[~+]/,'')[0]||'#').toUpperCase()};
+const avatar=(el,p)=>{if(p===S.ownerPhone){el.classList.add('owner-av');el.style.backgroundImage='url(owner-dp.webp)';el.textContent='';}else{el.classList.remove('owner-av');el.style.backgroundImage='';el.style.background=`hsl(${hue(p)},45%,42%)`;el.textContent=(nameOf(p).replace(/^[~+]/,'')[0]||'#').toUpperCase()}};
 const tm=ts=>new Date(ts).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
 function dtm(ts){const d=new Date(ts),n=new Date();return d.toDateString()===n.toDateString()?tm(ts):d.toLocaleDateString([],{day:'2-digit',month:'short'})}
 const tick=m=>m.status===-1?'🕓':m.status===2?'<i class="rd">✓✓</i>':m.status===1?'<i>✓✓</i>':'<i>✓</i>';
@@ -199,7 +200,7 @@ $('#bk-dl').onclick=async()=>{
   try{const r=await fetch(S.url+'/api/me/backup',{headers:{Authorization:'Bearer '+S.token,'ngrok-skip-browser-warning':'1'}});
     if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(j.detail||'No backup yet. Turn it on first.')}
     const blob=await r.blob(),a=document.createElement('a'),url=URL.createObjectURL(blob);
-    a.href=url;a.download='rdxchat_backup_'+S.me.phone+'.json';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+    a.href=url;a.download='rdxchat_backup_'+S.me.phone+'.zip';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
   }catch(e){toast(e.message)}
 };
 
@@ -218,7 +219,7 @@ function renderList(){
   const q=($('#q').value||'').toLowerCase(),box=$('#chats'),ov=S.ownerPhone;
   const l=peerList().filter(x=>{if(!q)return true;const m=x.last;return nameOf(x.p).toLowerCase().includes(q)||x.p.includes(q)||(m&&m.text&&m.text.toLowerCase().includes(q))});
   box.innerHTML=l.length?l.map(x=>{const m=x.last,txt=!m?(x.p===ov?'Tap for Help & Support':'Tap to start chatting'):m.deleted?'🚫 Message deleted':(m.sender===S.me.phone?'You: ':'')+(m.media?'📷 ':'')+(m.text||(m.media?'Photo':''));
-    return `<div class="row" data-p="${x.p}"><div class="av" style="background:hsl(${hue(x.p)},45%,42%)">${esc((nameOf(x.p).replace(/^[~+]/,'')[0]||'#').toUpperCase())}</div><div class="mid"><b>${esc(nameOf(x.p))}${x.p===ov?' 👑':''}</b><span>${esc(txt)}</span></div><div class="rt">${m?dtm(m.ts):''}${x.unread?`<div class="badge">${x.unread}</div>`:''}</div></div>`}).join(''):'<div class="empty">'+(q?'No chats found.':'No chats yet.<br>Tap 💬 and add a phone number.')+'</div>';
+    return `<div class="row" data-p="${x.p}">${x.p===ov?'<img class="av owner-av" src="owner-dp.webp" alt="Owner">':`<div class="av" style="background:hsl(${hue(x.p)},45%,42%)">${esc((nameOf(x.p).replace(/^[~+]/,'')[0]||'#').toUpperCase())}</div>`}<div class="mid"><b>${esc(nameOf(x.p))}${x.p===ov?' 👑':''}</b><span>${esc(txt)}</span></div><div class="rt">${m?dtm(m.ts):''}${x.unread?`<div class="badge">${x.unread}</div>`:''}</div></div>`}).join(''):'<div class="empty">'+(q?'No chats found.':'No chats yet.<br>Tap 💬 and add a phone number.')+'</div>';
 }
 $('#q').oninput=renderList;
 $('#chats').onclick=e=>{const r=e.target.closest('.row');if(r)openChat(r.dataset.p)};
