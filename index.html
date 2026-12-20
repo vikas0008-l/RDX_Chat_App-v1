@@ -89,7 +89,10 @@ input[type=range]{width:100%}
 <section class="screen" id="s-set" hidden>
   <div class="top"><button class="ib" id="set-back" aria-label="Back">←</button><h1>Settings</h1></div>
   <div class="pad">
-    <div class="sec" style="margin-top:0">Profile</div>
+    <div class="sec" style="margin-top:0">Server</div>
+    <label for="s-url">Server URL</label><input id="s-url" type="url" inputmode="url" autocomplete="off">
+    <button class="btn alt" id="s-url-save" style="margin-top:8px">Save URL</button>
+    <div class="sec">Profile</div>
     <label for="p-name">Name</label><input id="p-name" type="text">
     <label for="p-about">About</label><input id="p-about" type="text">
     <button class="btn" id="p-save">Save profile</button>
@@ -103,6 +106,10 @@ input[type=range]{width:100%}
     <input type="file" id="wp-file" accept="image/*" hidden>
     <div class="sec">Account</div>
     <div style="color:var(--dim);font-size:14px;word-break:break-all" id="acc"></div>
+    <div class="sec">Backup</div>
+    <div class="row" style="justify-content:space-between;padding:4px 0"><span>Back up my chats on server</span><input type="checkbox" id="bk-on" style="width:22px;height:22px"></div>
+    <div style="color:var(--dim);font-size:13px;margin-top:4px">Only your own messages, contacts and profile are included. No one else can see or download this file.</div>
+    <button class="btn alt" id="bk-dl" style="margin-top:10px">Download my backup</button>
     <button class="btn alt" id="logout" style="color:#d93025">Logout</button>
   </div>
 </section>
@@ -185,19 +192,33 @@ $('#a-go').onclick=async()=>{
 };
 function logout(quiet){clearInterval(S.timer);S.token='';S.msgs={};S.pending=[];S.since=0;LS.set('rc_auth',null);go('auth');if(!quiet)toast('Logged out')}
 $('#logout').onclick=()=>logout();
+$('#s-url-save').onclick=()=>{const u=$('#s-url').value.trim().replace(/\/+$/,'');if(!u){toast('Enter a URL');return}S.url=u;LS.set('rc_auth',{url:u,token:S.token});toast('Server URL saved');ping()};
+async function ping(){try{const r=await api('/api/health');$('#dot').className='dot '+(r.ok?'ok':'bad')}catch(e){$('#dot').className='dot bad'}}
+$('#bk-on').onchange=async e=>{try{S.me=await api('/api/me/backup?on='+e.target.checked,{method:'PUT'});$('#bk-on').checked=S.me.backup_on;toast(S.me.backup_on?'Backup turned on':'Backup turned off')}catch(x){toast(x.message);e.target.checked=!e.target.checked}};
+$('#bk-dl').onclick=async()=>{
+  try{const r=await fetch(S.url+'/api/me/backup',{headers:{Authorization:'Bearer '+S.token,'ngrok-skip-browser-warning':'1'}});
+    if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(j.detail||'No backup yet. Turn it on first.')}
+    const blob=await r.blob(),a=document.createElement('a'),url=URL.createObjectURL(blob);
+    a.href=url;a.download='rdxchat_backup_'+S.me.phone+'.json';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+  }catch(e){toast(e.message)}
+};
 
 /* list */
 function peerList(){
+  const ov=S.ownerPhone;
+
   const ps=new Set(Object.keys(S.contacts));
   Object.values(S.msgs).forEach(m=>ps.add(m.sender===S.me.phone?m.rcpt:m.sender));
-  return [...ps].map(p=>{const ms=Object.values(S.msgs).filter(m=>m.sender===p||m.rcpt===p).sort((a,b)=>a.id-b.id);
+  const l=[...ps].map(p=>{const ms=Object.values(S.msgs).filter(m=>m.sender===p||m.rcpt===p).sort((a,b)=>a.id-b.id);
     return{p,last:ms[ms.length-1],unread:ms.filter(m=>m.sender===p&&m.status<2).length}}).sort((a,b)=>(b.last?b.last.ts:0)-(a.last?a.last.ts:0));
+  if(ov){const i=l.findIndex(x=>x.p===ov);if(i>0){const [o]=l.splice(i,1);l.unshift(o)}else if(i<0)l.unshift({p:ov,last:null,unread:0})}
+  return l;
 }
 function renderList(){
-  const q=($('#q').value||'').toLowerCase(),box=$('#chats');
+  const q=($('#q').value||'').toLowerCase(),box=$('#chats'),ov=S.ownerPhone;
   const l=peerList().filter(x=>{if(!q)return true;const m=x.last;return nameOf(x.p).toLowerCase().includes(q)||x.p.includes(q)||(m&&m.text&&m.text.toLowerCase().includes(q))});
-  box.innerHTML=l.length?l.map(x=>{const m=x.last,txt=!m?'Tap to start chatting':m.deleted?'🚫 Message deleted':(m.sender===S.me.phone?'You: ':'')+(m.media?'📷 ':'')+(m.text||(m.media?'Photo':''));
-    return `<div class="row" data-p="${x.p}"><div class="av" style="background:hsl(${hue(x.p)},45%,42%)">${esc((nameOf(x.p).replace(/^[~+]/,'')[0]||'#').toUpperCase())}</div><div class="mid"><b>${esc(nameOf(x.p))}</b><span>${esc(txt)}</span></div><div class="rt">${m?dtm(m.ts):''}${x.unread?`<div class="badge">${x.unread}</div>`:''}</div></div>`}).join(''):'<div class="empty">'+(q?'No chats found.':'No chats yet.<br>Tap 💬 and add a phone number.')+'</div>';
+  box.innerHTML=l.length?l.map(x=>{const m=x.last,txt=!m?(x.p===ov?'Tap for Help & Support':'Tap to start chatting'):m.deleted?'🚫 Message deleted':(m.sender===S.me.phone?'You: ':'')+(m.media?'📷 ':'')+(m.text||(m.media?'Photo':''));
+    return `<div class="row" data-p="${x.p}"><div class="av" style="background:hsl(${hue(x.p)},45%,42%)">${esc((nameOf(x.p).replace(/^[~+]/,'')[0]||'#').toUpperCase())}</div><div class="mid"><b>${esc(nameOf(x.p))}${x.p===ov?' 👑':''}</b><span>${esc(txt)}</span></div><div class="rt">${m?dtm(m.ts):''}${x.unread?`<div class="badge">${x.unread}</div>`:''}</div></div>`}).join(''):'<div class="empty">'+(q?'No chats found.':'No chats yet.<br>Tap 💬 and add a phone number.')+'</div>';
 }
 $('#q').oninput=renderList;
 $('#chats').onclick=e=>{const r=e.target.closest('.row');if(r)openChat(r.dataset.p)};
@@ -209,7 +230,7 @@ const mediaUrl=n=>S.url+'/media/'+n+'?t='+encodeURIComponent(S.token);
 function dayLabel(ts){const d=new Date(ts),n=new Date(),y=new Date(Date.now()-864e5);return d.toDateString()===n.toDateString()?'Today':d.toDateString()===y.toDateString()?'Yesterday':d.toLocaleDateString([],{day:'numeric',month:'long',year:'numeric'})}
 function head(){
   const p=S.open;if(!p)return;avatar($('#c-av'),p);$('#c-nm').textContent=nameOf(p);const pr=S.peers[p];
-  $('#c-sub').textContent=!pr?'Not on RDX Chat yet':pr.typing?'typing…':(Date.now()-pr.seen<10000?'online':(pr.seen?'last seen '+dtm(pr.seen):(pr.about||'')));
+  $('#c-sub').textContent=p===S.ownerPhone?'RDX Chat Owner · Help & Support':!pr?'Not on RDX Chat yet':pr.typing?'typing…':(Date.now()-pr.seen<10000?'online':(pr.seen?'last seen '+dtm(pr.seen):(pr.about||'')));
 }
 function quoteOf(m){if(!m.reply)return'';const q=S.msgs[m.reply];if(!q)return'';const who=q.sender===S.me.phone?'You':nameOf(q.sender);
   return `<div class="quote"><b>${esc(who)}</b><span>${q.deleted?'🚫 Message deleted':q.media&&!q.text?'📷 Photo':esc(q.text)}</span></div>`}
@@ -294,7 +315,7 @@ $('#n-ok').onclick=async()=>{
 };
 
 /* settings */
-$('#go-set').onclick=()=>{$('#p-name').value=S.me.name;$('#p-about').value=S.me.about||'';$('#acc').textContent=fmtPhone(S.me.phone)+'  ·  '+S.url;applyTheme();go('set')};
+$('#go-set').onclick=()=>{$('#p-name').value=S.me.name;$('#p-about').value=S.me.about||'';$('#acc').textContent=fmtPhone(S.me.phone)+(S.me.is_owner?'  ·  Owner':'')+'  ·  '+S.url;$('#s-url').value=S.url;$('#bk-on').checked=!!S.me.backup_on;applyTheme();go('set')};
 $('#set-back').onclick=()=>go('list');
 $('#p-save').onclick=async()=>{try{S.me=await api('/api/me',{method:'PUT',body:{name:$('#p-name').value,about:$('#p-about').value}});toast('Profile saved')}catch(e){toast(e.message)}};
 
@@ -312,7 +333,7 @@ async function sync(){
   if(!S.token||S.busy)return;S.busy=true;
   try{
     const j=await api('/api/sync?since='+S.since);$('#dot').className='dot ok';
-    S.contacts={};j.contacts.forEach(c=>S.contacts[c.phone]=c);S.peers=j.peers||{};
+    S.contacts={};j.contacts.forEach(c=>S.contacts[c.phone]=c);S.peers=j.peers||{};if(j.owner)S.ownerPhone=j.owner;
     let ch=false;
     j.msgs.forEach(m=>{
       if(S.ready&&m.sender!==S.me.phone&&!S.msgs[m.id]&&!m.deleted&&(document.hidden||S.open!==m.sender))notify(nameOf(m.sender),m.text||'📷 Photo');
