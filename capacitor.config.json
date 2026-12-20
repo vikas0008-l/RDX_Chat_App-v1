@@ -1,0 +1,8 @@
+{
+  "appId": "com.rdxffyt.chat",
+  "appName": "RDX Chat",
+  "webDir": "www",
+  "backgroundColor": "#ffffff",
+  "overrideUserAgent": "RDXChat/1.0",
+  "server": { "androidScheme": "https" }
+}
