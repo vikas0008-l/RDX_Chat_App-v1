@@ -6,18 +6,16 @@
   <title>RDX Chat</title>
   <style>
     :root {
-      --wa-teal: #008069;
-      --wa-teal-dark: #006a57;
+      --wa-green: #1daa61;
+      --wa-green-dark: #008069;
+      --wa-green-soft: #d8fdd2;
       --wa-bg: #ffffff;
       --wa-chat-bg: #efeae2;
-      --wa-me: #d9fdd3;
-      --wa-other: #ffffff;
       --wa-text: #111b21;
       --wa-muted: #667781;
-      --wa-border: #e9edef;
+      --wa-border: #eef1f3;
+      --wa-pill-bg: #f0f2f5;
       --wa-blue: #53bdeb;
-      --wa-badge-bg: #e7f8ee;
-      --wa-badge-text: #008069;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
@@ -34,291 +32,300 @@
       box-shadow: 0 0 24px rgba(0,0,0,0.08);
     }
 
-    /* Header */
-    .header {
-      background: var(--wa-teal);
-      color: #fff;
-      padding: 14px 16px 0;
-      user-select: none;
+    .onboard {
+      position: absolute;
+      inset: 0;
+      background: #fff;
+      z-index: 100;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 28px 22px 24px;
     }
-    .header-top {
+    .onboard.hidden { display: none; }
+    .step-dots { display: flex; justify-content: center; gap: 8px; margin-bottom: 24px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #d9dee2; }
+    .dot.active { width: 22px; border-radius: 8px; background: var(--wa-green); }
+    .onboard h2 { font-size: 22px; color: var(--wa-green-dark); text-align: center; margin-bottom: 8px; }
+    .onboard p { font-size: 13.5px; color: var(--wa-muted); text-align: center; margin-bottom: 26px; line-height: 1.4; }
+    .onboard-step { display: none; flex-direction: column; align-items: center; }
+    .onboard-step.active { display: flex; }
+    .line-input {
+      width: 100%;
+      border: none;
+      border-bottom: 2px solid var(--wa-green);
+      padding: 12px 6px;
+      font-size: 16px;
+      text-align: center;
+      outline: none;
+      background: transparent;
+      margin-bottom: 18px;
+    }
+    .dp-circle-pick {
+      width: 120px;
+      height: 120px;
+      border-radius: 50%;
+      background: #e9edef;
       display: flex;
       align-items: center;
-      justify-content: space-between;
+      justify-content: center;
+      font-size: 36px;
+      color: var(--wa-muted);
+      overflow: hidden;
+      cursor: pointer;
+      border: 3px solid var(--wa-green);
       margin-bottom: 14px;
     }
-    .header-title { font-size: 20px; font-weight: 600; letter-spacing: 0.2px; }
-    .header-actions { display: flex; gap: 16px; align-items: center; }
-    .icon-btn {
+    .dp-circle-pick img { width: 100%; height: 100%; object-fit: cover; }
+    .btn-primary {
+      width: 100%;
+      padding: 13px;
+      border: none;
+      border-radius: 24px;
+      background: var(--wa-green);
+      color: #fff;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-link {
       background: none;
       border: none;
-      color: #fff;
-      font-size: 18px;
+      color: var(--wa-muted);
+      font-size: 13.5px;
+      margin-top: 10px;
       cursor: pointer;
-      padding: 4px;
-      border-radius: 50%;
     }
-    .icon-btn:active { background: rgba(255,255,255,0.15); }
 
-    /* Tabs */
-    .tabs { display: flex; }
-    .tab {
-      flex: 1;
-      text-align: center;
-      padding: 12px 0;
-      font-size: 13px;
-      font-weight: 600;
-      letter-spacing: 0.5px;
-      color: rgba(255,255,255,0.75);
-      cursor: pointer;
-      border-bottom: 3px solid transparent;
-      text-transform: uppercase;
-    }
-    .tab.active { color: #fff; border-bottom-color: #fff; }
+    .topbar { padding: 14px 16px 8px; display: flex; align-items: center; justify-content: space-between; background: #fff; }
+    .brand { font-size: 22px; font-weight: 700; color: var(--wa-green); letter-spacing: -0.3px; }
+    .topbar-icons { display: flex; gap: 14px; align-items: center; }
+    .icon-btn { background: none; border: none; font-size: 19px; color: var(--wa-text); cursor: pointer; padding: 4px; }
 
-    /* Main Views */
-    .content { flex: 1; overflow-y: auto; background: var(--wa-bg); }
-    .view { display: none; min-height: 100%; }
+    .search-wrap { padding: 4px 14px 10px; background: #fff; }
+    .search-pill { width: 100%; border: none; background: var(--wa-pill-bg); padding: 10px 16px; border-radius: 24px; font-size: 14.5px; outline: none; color: var(--wa-text); }
+
+    .chips { display: flex; gap: 8px; padding: 0 14px 10px; overflow-x: auto; background: #fff; }
+    .chip { padding: 6px 14px; border-radius: 18px; background: var(--wa-pill-bg); color: var(--wa-muted); font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+    .chip.active { background: var(--wa-green-soft); color: var(--wa-green-dark); }
+
+    .content { flex: 1; overflow-y: auto; background: #fff; position: relative; }
+    .view { display: none; padding-bottom: 80px; }
     .view.active { display: block; }
 
-    /* List Row */
-    .row {
-      display: flex;
-      align-items: center;
-      padding: 12px 16px;
-      gap: 12px;
-      cursor: pointer;
-      border-bottom: 1px solid var(--wa-border);
-      transition: background 0.12s;
-    }
-    .row:active, .row:hover { background: #f5f6f6; }
+    .row { display: flex; align-items: center; padding: 11px 16px; gap: 13px; cursor: pointer; }
+    .row:active { background: #f5f6f6; }
 
     .avatar {
-      width: 48px;
-      height: 48px;
+      width: 50px;
+      height: 50px;
       border-radius: 50%;
-      object-fit: cover;
       background: #dfe5e7;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-weight: 600;
-      color: var(--wa-teal);
-      flex-shrink: 0;
+      font-weight: 700;
+      color: var(--wa-green-dark);
       overflow: hidden;
+      flex-shrink: 0;
       position: relative;
     }
     .avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
     .row-main { flex: 1; min-width: 0; }
     .row-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px; }
-    .row-name { font-size: 16px; font-weight: 500; color: var(--wa-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .row-time { font-size: 12px; color: var(--wa-muted); flex-shrink: 0; margin-left: 8px; }
+    .row-name { font-size: 16px; font-weight: 600; color: var(--wa-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .row-time { font-size: 12px; color: var(--wa-muted); }
     .row-sub { display: flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--wa-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-    .owner-badge {
-      background: var(--wa-badge-bg);
-      color: var(--wa-badge-text);
-      font-size: 10px;
-      font-weight: 700;
-      padding: 2px 6px;
-      border-radius: 4px;
-      letter-spacing: 0.4px;
-      flex-shrink: 0;
+    .owner-badge { background: var(--wa-green-soft); color: var(--wa-green-dark); font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; }
+
+    .section-title { padding: 12px 16px 8px; font-size: 15px; font-weight: 600; color: var(--wa-text); }
+    .stories-strip { display: flex; gap: 10px; padding: 4px 16px 14px; overflow-x: auto; }
+    .story-card {
+      width: 96px; height: 150px; border-radius: 14px; background: #e9edef;
+      position: relative; overflow: hidden; flex-shrink: 0; cursor: pointer;
+      display: flex; flex-direction: column; justify-content: flex-end; padding: 8px;
+      color: #fff; font-size: 12px; font-weight: 600;
     }
-    .pin-icon { color: var(--wa-teal); font-size: 15px; }
-
-    .section-label {
-      padding: 12px 16px 6px;
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--wa-teal);
-      text-transform: uppercase;
-      letter-spacing: 0.4px;
+    .story-card img.bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    .story-card .overlay { position: absolute; inset: 0; background: linear-gradient(transparent 40%, rgba(0,0,0,0.65)); }
+    .story-card .mini-av {
+      position: absolute; top: 8px; left: 8px; width: 34px; height: 34px;
+      border-radius: 50%; border: 2px solid var(--wa-green); overflow: hidden;
+      background: #fff; display: flex; align-items: center; justify-content: center;
+      color: var(--wa-green-dark); font-size: 12px; font-weight: 700; z-index: 2;
     }
-
-    /* Ticks */
-    .tick { font-size: 12px; letter-spacing: -2px; margin-right: 3px; color: var(--wa-muted); }
-    .tick.read { color: var(--wa-blue); }
-
-    /* Status / Story */
-    .story-ring { border: 2px solid var(--wa-teal); padding: 2px; background: #fff; }
-    .add-badge {
-      position: absolute;
-      right: 0;
-      bottom: 0;
-      width: 18px;
-      height: 18px;
-      border-radius: 50%;
-      background: var(--wa-teal);
-      color: #fff;
-      font-size: 13px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      border: 2px solid #fff;
+    .story-card .mini-av img { width: 100%; height: 100%; object-fit: cover; }
+    .story-card span.label { position: relative; z-index: 2; }
+    .add-plus {
+      position: absolute; top: 26px; left: 28px; width: 18px; height: 18px;
+      border-radius: 50%; background: var(--wa-green); color: #fff; font-size: 13px;
+      display: flex; align-items: center; justify-content: center; border: 2px solid #fff; z-index: 3;
     }
 
-    /* Chat Screen Overlay */
-    .screen {
-      position: absolute;
-      inset: 0;
-      background: var(--wa-chat-bg);
-      display: none;
-      flex-direction: column;
-      z-index: 20;
+    .profile-hero { display: flex; flex-direction: column; align-items: center; padding: 22px 16px 18px; border-bottom: 1px solid var(--wa-border); }
+    .profile-hero .avatar { width: 92px; height: 92px; font-size: 28px; margin-bottom: 10px; border: 2px solid var(--wa-green); }
+    .profile-hero h3 { font-size: 19px; margin-bottom: 2px; }
+    .profile-hero span { font-size: 13px; color: var(--wa-muted); }
+
+    .fab {
+      position: absolute; right: 16px; bottom: 82px; width: 54px; height: 54px;
+      border-radius: 16px; border: none; background: var(--wa-green); color: #fff;
+      font-size: 24px; box-shadow: 0 4px 12px rgba(29,170,97,0.35); cursor: pointer; z-index: 10;
     }
+
+    .bottom-nav { display: flex; border-top: 1px solid var(--wa-border); background: #fff; padding: 8px 4px 10px; }
+    .nav-item { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer; color: var(--wa-text); font-size: 11.5px; font-weight: 500; }
+    .nav-pill { padding: 4px 16px; border-radius: 16px; font-size: 18px; }
+    .nav-item.active .nav-pill { background: var(--wa-green-soft); }
+    .nav-item.active { font-weight: 700; }
+
+    .screen { position: absolute; inset: 0; background: var(--wa-chat-bg); display: none; flex-direction: column; z-index: 50; }
     .screen.open { display: flex; }
-
-    .chat-header {
-      background: var(--wa-teal);
-      color: #fff;
-      padding: 10px 12px;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
+    .chat-header { background: #fff; padding: 10px 12px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--wa-border); }
     .chat-header .avatar { width: 38px; height: 38px; font-size: 14px; }
-    .chat-messages {
-      flex: 1;
-      overflow-y: auto;
-      padding: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .bubble {
-      max-width: 80%;
-      padding: 8px 10px 6px;
-      border-radius: 8px;
-      font-size: 14.5px;
-      line-height: 1.35;
-      box-shadow: 0 1px 1px rgba(0,0,0,0.08);
-      position: relative;
-      word-wrap: break-word;
-    }
-    .bubble.me { align-self: flex-end; background: var(--wa-me); border-top-right-radius: 0; }
-    .bubble.other { align-self: flex-start; background: var(--wa-other); border-top-left-radius: 0; }
-    .bubble-meta {
-      display: flex;
-      justify-content: flex-end;
-      align-items: center;
-      gap: 4px;
-      font-size: 10.5px;
-      color: var(--wa-muted);
-      margin-top: 3px;
-    }
+    .chat-messages { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .bubble { max-width: 80%; padding: 8px 10px 6px; border-radius: 10px; font-size: 14.5px; box-shadow: 0 1px 1px rgba(0,0,0,0.06); }
+    .bubble.me { align-self: flex-end; background: var(--wa-green-soft); border-top-right-radius: 2px; }
+    .bubble.other { align-self: flex-start; background: #fff; border-top-left-radius: 2px; }
+    .bubble-meta { display: flex; justify-content: flex-end; align-items: center; gap: 4px; font-size: 10.5px; color: var(--wa-muted); margin-top: 3px; }
+    .tick { letter-spacing: -2px; margin-right: 2px; color: var(--wa-muted); }
+    .tick.read { color: var(--wa-blue); }
+    .chat-input-bar { padding: 8px 10px; display: flex; gap: 8px; align-items: center; background: transparent; }
+    .chat-input-bar input { flex: 1; border: none; outline: none; padding: 12px 16px; border-radius: 24px; background: #fff; font-size: 14.5px; }
+    .send-btn { width: 44px; height: 44px; border-radius: 50%; border: none; background: var(--wa-green); color: #fff; font-size: 17px; cursor: pointer; }
 
-    .chat-input-bar {
-      background: #f0f2f5;
-      padding: 8px 10px;
-      display: flex;
-      gap: 8px;
-      align-items: center;
-    }
-    .chat-input-bar input {
-      flex: 1;
-      border: none;
-      outline: none;
-      padding: 11px 14px;
-      border-radius: 22px;
-      background: #fff;
-      font-size: 14.5px;
-    }
-    .send-btn {
-      width: 42px;
-      height: 42px;
-      border-radius: 50%;
-      border: none;
-      background: var(--wa-teal);
-      color: #fff;
-      font-size: 16px;
-      cursor: pointer;
-    }
-
-    /* Settings Modal */
-    .settings-body { padding: 16px; background: #fff; flex: 1; overflow-y: auto; }
-    .field { margin-bottom: 14px; }
-    .field label { display: block; font-size: 12px; font-weight: 600; color: var(--wa-muted); margin-bottom: 5px; }
-    .field input {
-      width: 100%;
-      padding: 10px 12px;
-      border: 1px solid #d1d7db;
-      border-radius: 8px;
-      font-size: 14px;
-    }
-    .btn-primary {
-      width: 100%;
-      padding: 11px;
-      border: none;
-      border-radius: 8px;
-      background: var(--wa-teal);
-      color: #fff;
-      font-size: 15px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .empty-note { padding: 24px 16px; text-align: center; color: var(--wa-muted); font-size: 13.5px; }
+    .modal-bg { position: absolute; inset: 0; background: rgba(0,0,0,0.45); display: none; align-items: center; justify-content: center; padding: 20px; z-index: 80; }
+    .modal-bg.open { display: flex; }
+    .modal-card { background: #fff; width: 100%; border-radius: 16px; padding: 20px; }
+    .modal-card h3 { margin-bottom: 12px; font-size: 17px; }
+    .empty-note { padding: 26px 20px; text-align: center; color: var(--wa-muted); font-size: 13.5px; line-height: 1.5; }
   </style>
 </head>
 <body>
   <div class="app">
-    <!-- Main Header -->
-    <div class="header">
-      <div class="header-top">
-        <div class="header-title">RDX Chat</div>
-        <div class="header-actions">
-          <button class="icon-btn" title="Profile & Settings" onclick="openSettings()">⚙️</button>
+
+    <div id="onboard" class="onboard hidden">
+      <div>
+        <div class="step-dots">
+          <div class="dot active" id="dot-1"></div>
+          <div class="dot" id="dot-2"></div>
+          <div class="dot" id="dot-3"></div>
+        </div>
+        <div class="onboard-step active" id="step-1">
+          <h2>Enter your phone number</h2>
+          <p>RDX Chat will set up your account step by step.</p>
+          <input type="tel" id="ob-phone" class="line-input" placeholder="+91 98765 43210" />
+        </div>
+        <div class="onboard-step" id="step-2">
+          <h2>Enter your name</h2>
+          <p>This name and your DP will be visible to the owner and contacts.</p>
+          <input type="text" id="ob-name" class="line-input" placeholder="Your full name" />
+        </div>
+        <div class="onboard-step" id="step-3">
+          <h2>Set your profile photo</h2>
+          <p>Tap the circle to pick your DP, then save.</p>
+          <div class="dp-circle-pick" id="ob-dp-box" onclick="document.getElementById('ob-dp-file').click()">👤</div>
+          <input type="file" id="ob-dp-file" accept="image/*" hidden onchange="previewOnboardDp(event)" />
         </div>
       </div>
-      <div class="tabs">
-        <div class="tab active" data-tab="chats" onclick="switchTab('chats')">Chats</div>
-        <div class="tab" data-tab="status" onclick="switchTab('status')">Status</div>
-        <div class="tab" data-tab="calls" onclick="switchTab('calls')">Calls</div>
+      <div>
+        <button class="btn-primary" id="ob-next-btn" onclick="nextOnboardStep()">Next</button>
+        <button class="btn-link" id="ob-back-btn" style="display:none; width:100%;" onclick="prevOnboardStep()">Back</button>
       </div>
     </div>
 
-    <!-- Tab Views -->
+    <div class="topbar">
+      <div class="brand" id="top-title">RDX Chat</div>
+      <div class="topbar-icons">
+        <button class="icon-btn" title="Add Contact" onclick="openAddContact()">➕</button>
+        <button class="icon-btn" title="Menu" onclick="switchNav('you')">⋮</button>
+      </div>
+    </div>
+
     <div class="content">
-      <!-- CHATS -->
       <div id="view-chats" class="view active">
-        <div id="owner-card"></div>
-        <div class="section-label">Other Contacts</div>
+        <div class="search-wrap">
+          <input type="text" class="search-pill" id="search-input" placeholder="Search chats..." oninput="renderChats()" />
+        </div>
+        <div class="chips">
+          <div class="chip active">All</div>
+          <div class="chip">Unread</div>
+          <div class="chip">Favourites</div>
+          <div class="chip">Groups</div>
+        </div>
+        <div id="owner-row"></div>
         <div id="contacts-list"></div>
       </div>
 
-      <!-- STATUS -->
-      <div id="view-status" class="view">
-        <div class="row" onclick="triggerStoryUpload()">
-          <div class="avatar" id="my-story-avatar">
-            <span id="my-story-initials">ME</span>
-            <span class="add-badge">+</span>
-          </div>
-          <div class="row-main">
-            <div class="row-name" id="my-story-name">Add Story</div>
-            <div class="row-sub">Tap to share a status update</div>
-          </div>
-        </div>
-        <input type="file" id="story-file" accept="image/*" hidden onchange="handleStorySelected(event)" />
-        <div class="section-label">Recent Updates</div>
-        <div id="stories-list"></div>
+      <div id="view-updates" class="view">
+        <div class="section-title">Status</div>
+        <div class="stories-strip" id="stories-strip"></div>
+        <input type="file" id="story-file" accept="image/*" hidden onchange="handleStoryUpload(event)" />
+        <div class="section-title">Recent updates</div>
+        <div class="empty-note">Only you and contacts you add can share status updates here.</div>
       </div>
 
-      <!-- CALLS -->
+      <div id="view-communities" class="view">
+        <div class="row" onclick="alert('Create a new community feature coming soon')">
+          <div class="avatar" style="background:#e9edef;">👥</div>
+          <div class="row-main">
+            <div class="row-name">New community</div>
+            <div class="row-sub">Create your own group community</div>
+          </div>
+        </div>
+        <div class="empty-note">No communities yet.</div>
+      </div>
+
       <div id="view-calls" class="view">
-        <div class="section-label">Recent Calls</div>
+        <div class="section-title">Recent</div>
         <div id="calls-list"></div>
+      </div>
+
+      <div id="view-you" class="view">
+        <div class="profile-hero">
+          <div class="avatar" id="you-dp" onclick="document.getElementById('you-dp-file').click()"></div>
+          <input type="file" id="you-dp-file" accept="image/*" hidden onchange="changeMyDp(event)" />
+          <h3 id="you-name">My Name</h3>
+          <span id="you-phone">+91</span>
+        </div>
+        <div class="row" onclick="editNamePrompt()">
+          <div class="avatar" style="width:40px;height:40px;background:#f0f2f5;">👤</div>
+          <div class="row-main"><div class="row-name">Account & Name</div><div class="row-sub">Tap to edit your name</div></div>
+        </div>
+        <div class="row" onclick="editBackendPrompt()">
+          <div class="avatar" style="width:40px;height:40px;background:#f0f2f5;">🌐</div>
+          <div class="row-main"><div class="row-name">Backend URL (Port 7870)</div><div class="row-sub" id="you-backend">http://127.0.0.1:7870</div></div>
+        </div>
+        <div class="row" onclick="syncOwnerDpFromMe()">
+          <div class="avatar" style="width:40px;height:40px;background:#e7f8ee;color:#008069;">👑</div>
+          <div class="row-main"><div class="row-name">Publish My DP as Owner DP</div><div class="row-sub">Sync your current DP to Owner Help for all users</div></div>
+        </div>
+        <div class="row" onclick="resetSetup()">
+          <div class="avatar" style="width:40px;height:40px;background:#ffebee;color:#c62828;">↩</div>
+          <div class="row-main"><div class="row-name">Re-run Login Setup</div><div class="row-sub">Clear profile and start Step 1 again</div></div>
+        </div>
       </div>
     </div>
 
-    <!-- Chat Screen -->
+    <button class="fab" id="fab-btn" onclick="openAddContact()">💬</button>
+
+    <div class="bottom-nav">
+      <div class="nav-item active" data-nav="chats" onclick="switchNav('chats')"><div class="nav-pill">💬</div><div>Chats</div></div>
+      <div class="nav-item" data-nav="updates" onclick="switchNav('updates')"><div class="nav-pill">◎</div><div>Updates</div></div>
+      <div class="nav-item" data-nav="communities" onclick="switchNav('communities')"><div class="nav-pill">👥</div><div>Communities</div></div>
+      <div class="nav-item" data-nav="calls" onclick="switchNav('calls')"><div class="nav-pill">📞</div><div>Calls</div></div>
+      <div class="nav-item" data-nav="you" onclick="switchNav('you')"><div class="nav-pill">👤</div><div>You</div></div>
+    </div>
+
     <div id="chat-screen" class="screen">
       <div class="chat-header">
         <button class="icon-btn" onclick="closeChat()">←</button>
         <div class="avatar" id="chat-avatar"></div>
         <div style="flex:1; min-width:0;">
-          <div id="chat-name" style="font-size:15.5px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
-          <div id="chat-status" style="font-size:12px; opacity:0.85;">online</div>
+          <div id="chat-name" style="font-size:15.5px; font-weight:600;"></div>
+          <div id="chat-status" style="font-size:12px; color:var(--wa-muted);">online</div>
         </div>
         <button class="icon-btn" onclick="startCallFromChat()">📞</button>
       </div>
@@ -329,88 +336,131 @@
       </div>
     </div>
 
-    <!-- Settings Screen -->
-    <div id="settings-screen" class="screen">
-      <div class="chat-header">
-        <button class="icon-btn" onclick="closeSettings()">←</button>
-        <div style="font-size:16px; font-weight:600;">Profile & Settings</div>
-      </div>
-      <div class="settings-body">
-        <div style="display:flex; align-items:center; gap:14px; margin-bottom:18px;">
-          <div class="avatar" style="width:64px; height:64px;" id="settings-dp-preview"></div>
-          <div>
-            <button class="btn-primary" style="padding:7px 14px; font-size:13px;" onclick="document.getElementById('dp-file').click()">Change DP</button>
-            <input type="file" id="dp-file" accept="image/*" hidden onchange="handleDpChange(event)" />
-          </div>
-        </div>
-        <div class="field">
-          <label>Your Name</label>
-          <input type="text" id="set-name" placeholder="Enter your name" />
-        </div>
-        <div class="field">
-          <label>Your Phone / ID</label>
-          <input type="text" id="set-phone" placeholder="Enter phone or ID" />
-        </div>
-        <div class="field">
-          <label>Backend Public URL (optional)</label>
-          <input type="url" id="set-backend" placeholder="https://xxxx.ngrok-free.app" />
-        </div>
-        <button class="btn-primary" onclick="saveSettings()">Save Settings</button>
+    <div id="add-modal" class="modal-bg">
+      <div class="modal-card">
+        <h3>Add New Contact</h3>
+        <input type="text" id="new-c-name" class="line-input" placeholder="Contact Name" style="text-align:left;" />
+        <input type="tel" id="new-c-phone" class="line-input" placeholder="Phone Number" style="text-align:left;" />
+        <button class="btn-primary" onclick="saveNewContact()">Save Contact</button>
+        <button class="btn-link" style="width:100%;" onclick="closeAddContact()">Cancel</button>
       </div>
     </div>
   </div>
 
   <script>
-    // --- CONFIG ---
+    const DEFAULT_BACKEND = "http://127.0.0.1:7870";
+    const helpChannel = new BroadcastChannel("rdx_owner_help_channel");
+
     const OWNER = {
       id: "owner_rdx",
       name: "Vikas RDX Owner Help",
-      dp: "owner-dp.png", // Keep owner-dp.png in root folder (or change to owner-dp.webp)
-      subtitle: "Message the owner"
+      subtitle: "Message the owner",
+      dp: "",
+      dpCandidates: ["owner-dp.png.jpeg", "owner-dp.png", "owner-dp.webp"]
     };
 
-    // --- STATE ---
     const state = {
-      me: JSON.parse(localStorage.getItem("rdx_me") || "null") || {
-        name: "My Account",
-        phone: "",
-        dp: "",
-        backend: ""
-      },
-      contacts: [
-        { id: "c1", name: "Support Desk", status: "online", lastMsg: "How can we help?", time: "Now", dp: "" },
-        { id: "c2", name: "Friend", status: "last seen today", lastMsg: "Hey bro!", time: "10:15 AM", dp: "" }
-      ],
-      stories: JSON.parse(localStorage.getItem("rdx_stories") || "[]"),
-      calls: JSON.parse(localStorage.getItem("rdx_calls") || "[]"),
-      messages: JSON.parse(localStorage.getItem("rdx_messages") || "{}"),
-      activeChat: null
+      me: JSON.parse(localStorage.getItem("rdx_me_v2") || "null"),
+      contacts: JSON.parse(localStorage.getItem("rdx_contacts_v2") || "[]"),
+      stories: JSON.parse(localStorage.getItem("rdx_stories_v2") || "[]"),
+      calls: JSON.parse(localStorage.getItem("rdx_calls_v2") || "[]"),
+      messages: JSON.parse(localStorage.getItem("rdx_messages_v2") || "{}"),
+      activeChat: null,
+      obStep: 1,
+      obTempDp: ""
     };
 
-    function saveLocal() {
-      localStorage.setItem("rdx_me", JSON.stringify(state.me));
-      localStorage.setItem("rdx_stories", JSON.stringify(state.stories));
-      localStorage.setItem("rdx_calls", JSON.stringify(state.calls));
-      localStorage.setItem("rdx_messages", JSON.stringify(state.messages));
+    function getBackendBase() {
+      return ((state.me && state.me.backend) || DEFAULT_BACKEND).replace(/\/+$/, "");
     }
 
-    function avatarHTML(name, dp, extraClass = "") {
-      const initials = (name || "?").trim().slice(0, 2).toUpperCase();
-      if (dp) {
-        return `<div class="avatar ${extraClass}"><img src="${dp}" alt="${name}" onerror="this.remove(); this.parentElement.textContent='${initials}'" /></div>`;
+    function persist() {
+      localStorage.setItem("rdx_me_v2", JSON.stringify(state.me));
+      localStorage.setItem("rdx_contacts_v2", JSON.stringify(state.contacts));
+      localStorage.setItem("rdx_stories_v2", JSON.stringify(state.stories));
+      localStorage.setItem("rdx_calls_v2", JSON.stringify(state.calls));
+      localStorage.setItem("rdx_messages_v2", JSON.stringify(state.messages));
+    }
+
+    function makeOwnerImg(className = "") {
+      if (OWNER.dp) {
+        return `<img class="${className}" src="${OWNER.dp}" alt="${OWNER.name}" />`;
       }
-      return `<div class="avatar ${extraClass}">${initials}</div>`;
+      const first = OWNER.dpCandidates[0];
+      return `<img class="${className}" src="${first}" data-try="0" alt="${OWNER.name}" onerror="tryNextOwnerDp(this)" />`;
+    }
+    window.tryNextOwnerDp = function(img) {
+      const idx = parseInt(img.dataset.try || "0", 10) + 1;
+      if (idx < OWNER.dpCandidates.length) {
+        img.dataset.try = String(idx);
+        img.src = OWNER.dpCandidates[idx];
+      } else {
+        img.parentElement.textContent = "VR";
+      }
+    };
+
+    function checkOnboard() {
+      const ob = document.getElementById("onboard");
+      if (!state.me || !state.me.phone || !state.me.name) {
+        ob.classList.remove("hidden");
+        updateObUI();
+      } else {
+        ob.classList.add("hidden");
+      }
+    }
+    function updateObUI() {
+      for (let i = 1; i <= 3; i++) {
+        document.getElementById(`step-${i}`).classList.toggle("active", i === state.obStep);
+        document.getElementById(`dot-${i}`).classList.toggle("active", i === state.obStep);
+      }
+      document.getElementById("ob-next-btn").textContent = state.obStep === 3 ? "Save & Continue" : "Next";
+      document.getElementById("ob-back-btn").style.display = state.obStep > 1 ? "block" : "none";
+    }
+    function nextOnboardStep() {
+      if (state.obStep === 1) {
+        if (!document.getElementById("ob-phone").value.trim()) return alert("Please enter your number");
+        state.obStep = 2;
+      } else if (state.obStep === 2) {
+        if (!document.getElementById("ob-name").value.trim()) return alert("Please enter your name");
+        state.obStep = 3;
+      } else {
+        state.me = {
+          phone: document.getElementById("ob-phone").value.trim(),
+          name: document.getElementById("ob-name").value.trim(),
+          dp: state.obTempDp || "",
+          backend: DEFAULT_BACKEND
+        };
+        persist();
+        checkOnboard();
+        renderAll();
+      }
+      updateObUI();
+    }
+    function prevOnboardStep() { if (state.obStep > 1) { state.obStep--; updateObUI(); } }
+    function previewOnboardDp(e) {
+      const f = e.target.files[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = () => {
+        state.obTempDp = r.result;
+        document.getElementById("ob-dp-box").innerHTML = `<img src="${r.result}" />`;
+      };
+      r.readAsDataURL(f);
     }
 
-    function renderOwnerCard() {
-      const el = document.getElementById("owner-card");
-      el.innerHTML = `
-        <div class="row" onclick="openChat('${OWNER.id}', '${OWNER.name}', '${OWNER.dp}', 'online')">
-          ${avatarHTML(OWNER.name, OWNER.dp)}
+    function avatarHTML(name, dp) {
+      const init = (name || "?").trim().slice(0, 2).toUpperCase();
+      return dp ? `<div class="avatar"><img src="${dp}" alt="${name}" /></div>` : `<div class="avatar">${init}</div>`;
+    }
+
+    function renderChats() {
+      document.getElementById("owner-row").innerHTML = `
+        <div class="row" onclick="openChat('${OWNER.id}', '${OWNER.name}', 'OWNER')">
+          <div class="avatar">${makeOwnerImg()}</div>
           <div class="row-main">
             <div class="row-top">
               <div class="row-name">${OWNER.name}</div>
-              <span class="pin-icon">📌</span>
+              <span style="color:var(--wa-green);">📌</span>
             </div>
             <div class="row-sub">
               <span class="owner-badge">OWNER</span>
@@ -419,220 +469,267 @@
           </div>
         </div>
       `;
-    }
 
-    function renderContacts() {
+      const q = (document.getElementById("search-input").value || "").toLowerCase();
+      const filtered = state.contacts.filter(c => c.name.toLowerCase().includes(q) || c.phone.includes(q));
       const list = document.getElementById("contacts-list");
-      // Filter out self-duplicate by phone or name if needed
-      const filtered = state.contacts.filter(c => {
-        if (state.me.phone && c.phone && c.phone === state.me.phone) return false;
-        if (c.id === state.me.phone) return false;
-        return true;
-      });
       if (!filtered.length) {
-        list.innerHTML = `<div class="empty-note">Your conversations appear here</div>`;
+        list.innerHTML = `<div class="empty-note">No contacts added yet.<br>Tap <b>+</b> to add a contact and start chatting.</div>`;
         return;
       }
       list.innerHTML = filtered.map(c => `
-        <div class="row" onclick="openChat('${c.id}', '${c.name}', '${c.dp || ""}', '${c.status || "online"}')">
+        <div class="row" onclick="openChat('${c.id}', '${c.name}', '${c.dp || ""}')">
           ${avatarHTML(c.name, c.dp)}
           <div class="row-main">
             <div class="row-top">
               <div class="row-name">${c.name}</div>
               <div class="row-time">${c.time || ""}</div>
             </div>
-            <div class="row-sub">${c.lastMsg || ""}</div>
+            <div class="row-sub">${c.lastMsg || c.phone}</div>
           </div>
         </div>
       `).join("");
     }
 
-    function renderStatus() {
-      const nameEl = document.getElementById("my-story-name");
-      nameEl.textContent = state.me.name ? `${state.me.name} (Add Story)` : "Add Story";
-      const av = document.getElementById("my-story-avatar");
-      av.innerHTML = state.me.dp
-        ? `<img src="${state.me.dp}" alt="me" /><span class="add-badge">+</span>`
-        : `${(state.me.name || "ME").slice(0,2).toUpperCase()}<span class="add-badge">+</span>`;
-
-      const list = document.getElementById("stories-list");
-      if (!state.stories.length) {
-        list.innerHTML = `<div class="empty-note">No stories yet. Tap Add Story above.</div>`;
-        return;
-      }
-      list.innerHTML = state.stories.map(s => `
-        <div class="row" onclick="alert('${s.name} story')">
-          ${avatarHTML(s.name, s.img, "story-ring")}
-          <div class="row-main">
-            <div class="row-name">${s.name}</div>
-            <div class="row-sub">${s.time}</div>
-          </div>
+    function renderUpdates() {
+      const strip = document.getElementById("stories-strip");
+      const myDp = state.me?.dp ? `<img src="${state.me.dp}" />` : (state.me?.name || "ME").slice(0,2).toUpperCase();
+      let html = `
+        <div class="story-card" onclick="document.getElementById('story-file').click()">
+          ${state.me?.dp ? `<img class="bg" src="${state.me.dp}" />` : ""}
+          <div class="overlay"></div>
+          <div class="mini-av">${myDp}</div>
+          <div class="add-plus">+</div>
+          <span class="label">Add status</span>
+        </div>
+      `;
+      html += state.stories.map(s => `
+        <div class="story-card" onclick="alert('${s.name} • ${s.time}')">
+          <img class="bg" src="${s.img}" />
+          <div class="overlay"></div>
+          <div class="mini-av">${s.name.slice(0,2).toUpperCase()}</div>
+          <span class="label">${s.name}</span>
         </div>
       `).join("");
+      strip.innerHTML = html;
     }
 
     function renderCalls() {
       const list = document.getElementById("calls-list");
       if (!state.calls.length) {
-        list.innerHTML = `<div class="empty-note">No recent calls yet. Open any chat and tap 📞.</div>`;
+        list.innerHTML = `<div class="empty-note">No recent calls yet.</div>`;
         return;
       }
-      list.innerHTML = state.calls.map(call => `
+      list.innerHTML = state.calls.map(c => `
         <div class="row">
-          ${avatarHTML(call.name, call.dp)}
+          ${avatarHTML(c.name, c.dp)}
           <div class="row-main">
-            <div class="row-name">${call.name}</div>
-            <div class="row-sub">↗ Outgoing • ${call.time}</div>
+            <div class="row-name">${c.name}</div>
+            <div class="row-sub">↗ ${c.time}</div>
           </div>
-          <span style="color:var(--wa-teal); font-size:18px;">📞</span>
+          <span style="color:var(--wa-green); font-size:18px;">📞</span>
         </div>
       `).join("");
     }
 
-    function switchTab(tab) {
-      document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === tab));
-      document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
-      document.getElementById(`view-${tab}`).classList.add("active");
+    function renderYou() {
+      const dpEl = document.getElementById("you-dp");
+      dpEl.innerHTML = state.me?.dp ? `<img src="${state.me.dp}" />` : (state.me?.name || "ME").slice(0,2).toUpperCase();
+      document.getElementById("you-name").textContent = state.me?.name || "My Name";
+      document.getElementById("you-phone").textContent = state.me?.phone || "";
+      document.getElementById("you-backend").textContent = getBackendBase();
     }
 
-    function openChat(id, name, dp, status) {
-      state.activeChat = { id, name, dp, status };
+    function renderAll() { renderChats(); renderUpdates(); renderCalls(); renderYou(); }
+
+    function switchNav(name) {
+      document.querySelectorAll(".nav-item").forEach(el => el.classList.toggle("active", el.dataset.nav === name));
+      document.querySelectorAll(".view").forEach(el => el.classList.remove("active"));
+      document.getElementById(`view-${name}`).classList.add("active");
+      const titles = { chats: "RDX Chat", updates: "Updates", communities: "Communities", calls: "Calls", you: "You" };
+      document.getElementById("top-title").textContent = titles[name] || "RDX Chat";
+      document.getElementById("fab-btn").style.display = name === "chats" ? "block" : "none";
+    }
+
+    function openChat(id, name, dpType) {
+      state.activeChat = { id, name, dpType };
       document.getElementById("chat-name").textContent = name;
-      document.getElementById("chat-status").textContent = status || "online";
-      document.getElementById("chat-avatar").outerHTML = avatarHTML(name, dp).replace('class="avatar"', 'class="avatar" id="chat-avatar"');
+      document.getElementById("chat-avatar").innerHTML = dpType === "OWNER" ? makeOwnerImg() : (dpType ? `<img src="${dpType}" />` : name.slice(0,2).toUpperCase());
       renderMessages();
       document.getElementById("chat-screen").classList.add("open");
     }
-
-    function closeChat() {
-      document.getElementById("chat-screen").classList.remove("open");
-      state.activeChat = null;
+    function closeChat() { document.getElementById("chat-screen").classList.remove("open"); state.activeChat = null; }
+    function tickHTML(s) {
+      if (s === "read") return `<span class="tick read">✓✓</span>`;
+      if (s === "delivered") return `<span class="tick">✓✓</span>`;
+      return `<span class="tick">✓</span>`;
     }
-
-    function tickHTML(status) {
-      if (status === "read") return `<span class="tick read">✓✓</span>`;
-      if (status === "delivered") return `<span class="tick">✓✓</span>`;
-      return `<span class="tick">✓</span>`; // sent / offline
-    }
-
     function renderMessages() {
       const box = document.getElementById("chat-messages");
-      const list = state.messages[state.activeChat?.id] || [];
-      if (!list.length) {
-        box.innerHTML = `<div class="empty-note">Send a message to start chatting</div>`;
-        return;
-      }
-      box.innerHTML = list.map(m => `
+      const msgs = state.messages[state.activeChat?.id] || [];
+      if (!msgs.length) { box.innerHTML = `<div class="empty-note">Start a conversation</div>`; return; }
+      box.innerHTML = msgs.map(m => `
         <div class="bubble ${m.from === 'me' ? 'me' : 'other'}">
           <div>${m.text}</div>
-          <div class="bubble-meta">
-            <span>${m.time}</span>
-            ${m.from === 'me' ? tickHTML(m.status) : ''}
-          </div>
+          <div class="bubble-meta"><span>${m.time}</span>${m.from === 'me' ? tickHTML(m.status) : ''}</div>
         </div>
       `).join("");
       box.scrollTop = box.scrollHeight;
     }
 
-    function sendMessage() {
-      const input = document.getElementById("msg-input");
-      const text = input.value.trim();
+    async function sendMessage() {
+      const inp = document.getElementById("msg-input");
+      const text = inp.value.trim();
       if (!text || !state.activeChat) return;
-      input.value = "";
+      inp.value = "";
 
       const id = state.activeChat.id;
       if (!state.messages[id]) state.messages[id] = [];
-
-      const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      const msg = {
-        text,
-        from: "me",
-        time: now,
-        status: navigator.onLine ? "sent" : "sent"
-      };
+      const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const msg = { text, from: "me", time: timeStr, status: "sent" };
       state.messages[id].push(msg);
-      saveLocal();
+      persist();
       renderMessages();
 
-      // Simulate WhatsApp tick progression when online
-      if (navigator.onLine) {
-        setTimeout(() => { msg.status = "delivered"; saveLocal(); if (state.activeChat?.id === id) renderMessages(); }, 800);
-        setTimeout(() => { msg.status = "read"; saveLocal(); if (state.activeChat?.id === id) renderMessages(); }, 1800);
+      if (id === OWNER.id) {
+        const payload = {
+          userId: state.me?.phone || "guest_user",
+          userName: state.me?.name || "User",
+          userPhone: state.me?.phone || "",
+          userDp: state.me?.dp || "",
+          from_role: "user",
+          text,
+          time: timeStr
+        };
+        helpChannel.postMessage({ type: "HELP_REQUEST", payload });
+        try {
+          const res = await fetch(`${getBackendBase()}/api/help/request`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          });
+          if (res.ok) {
+            msg.status = "delivered";
+            persist();
+            if (state.activeChat?.id === id) renderMessages();
+          }
+        } catch (_) {}
       }
     }
 
-    function triggerStoryUpload() {
-      document.getElementById("story-file").click();
-    }
-
-    function handleStorySelected(e) {
-      const file = e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        state.stories.unshift({
-          name: state.me.name || "Me",
-          img: reader.result,
-          time: "Just now"
+    async function syncOwnerDpFromMe() {
+      if (!state.me?.dp) return alert("First set your DP in You tab.");
+      OWNER.dp = state.me.dp;
+      renderChats();
+      try {
+        await fetch(`${getBackendBase()}/api/owner/profile`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: OWNER.name, subtitle: OWNER.subtitle, dp: OWNER.dp })
         });
-        saveLocal();
-        renderStatus();
-      };
-      reader.readAsDataURL(file);
+        alert("Owner DP synced to backend (7870)!");
+      } catch (_) {
+        alert("Updated locally; backend sync failed.");
+      }
     }
 
+    async function pollBackend() {
+      const userId = state.me?.phone;
+      try {
+        const ownerRes = await fetch(`${getBackendBase()}/api/owner/profile`);
+        if (ownerRes.ok) {
+          const oData = await ownerRes.json();
+          if (oData.owner?.dp) {
+            OWNER.dp = oData.owner.dp;
+            OWNER.name = oData.owner.name || OWNER.name;
+            renderChats();
+          }
+        }
+        if (userId) {
+          const tRes = await fetch(`${getBackendBase()}/api/help/thread/${encodeURIComponent(userId)}`);
+          if (tRes.ok) {
+            const tData = await tRes.json();
+            if (tData.thread && Array.isArray(tData.thread.messages)) {
+              const mapped = tData.thread.messages.map(m => ({
+                text: m.text,
+                from: m.from === "owner" ? "other" : "me",
+                time: m.time,
+                status: m.status || "read"
+              }));
+              state.messages[OWNER.id] = mapped;
+              persist();
+              if (state.activeChat?.id === OWNER.id) renderMessages();
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    helpChannel.onmessage = (ev) => {
+      if (ev.data?.type === "OWNER_PROFILE" && ev.data.owner?.dp) {
+        OWNER.dp = ev.data.owner.dp;
+        renderChats();
+      }
+      if (ev.data?.type === "OWNER_REPLY" && ev.data.payload) {
+        const p = ev.data.payload;
+        if (state.me?.phone && p.userId === state.me.phone) {
+          if (!state.messages[OWNER.id]) state.messages[OWNER.id] = [];
+          state.messages[OWNER.id].push({ text: p.text, from: "other", time: p.time, status: "read" });
+          persist();
+          if (state.activeChat?.id === OWNER.id) renderMessages();
+        }
+      }
+    };
+
+    function handleStoryUpload(e) {
+      const f = e.target.files[0]; if (!f) return;
+      const r = new FileReader();
+      r.onload = () => { state.stories.unshift({ name: state.me?.name || "Me", img: r.result, time: "Just now" }); persist(); renderUpdates(); };
+      r.readAsDataURL(f);
+    }
+    function openAddContact() { document.getElementById("add-modal").classList.add("open"); }
+    function closeAddContact() { document.getElementById("add-modal").classList.remove("open"); }
+    function saveNewContact() {
+      const name = document.getElementById("new-c-name").value.trim();
+      const phone = document.getElementById("new-c-phone").value.trim();
+      if (!name || !phone) return alert("Enter name and phone");
+      if (state.me && phone === state.me.phone) return alert("You cannot add your own number");
+      state.contacts.push({ id: "c_" + Date.now(), name, phone, dp: "", lastMsg: "", time: "Now" });
+      persist(); renderChats();
+      document.getElementById("new-c-name").value = "";
+      document.getElementById("new-c-phone").value = "";
+      closeAddContact();
+    }
     function startCallFromChat() {
       if (!state.activeChat) return;
-      state.calls.unshift({
-        name: state.activeChat.name,
-        dp: state.activeChat.dp,
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      });
-      saveLocal();
-      renderCalls();
+      state.calls.unshift({ name: state.activeChat.name, dp: "", time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) });
+      persist(); renderCalls();
       alert(`Calling ${state.activeChat.name}...`);
     }
-
-    function openSettings() {
-      document.getElementById("set-name").value = state.me.name || "";
-      document.getElementById("set-phone").value = state.me.phone || "";
-      document.getElementById("set-backend").value = state.me.backend || "";
-      document.getElementById("settings-dp-preview").outerHTML = avatarHTML(state.me.name || "ME", state.me.dp).replace('class="avatar"', 'class="avatar" id="settings-dp-preview" style="width:64px;height:64px;"');
-      document.getElementById("settings-screen").classList.add("open");
+    function changeMyDp(e) {
+      const f = e.target.files[0]; if (!f) return;
+      const r = new FileReader();
+      r.onload = () => { state.me.dp = r.result; persist(); renderYou(); renderUpdates(); };
+      r.readAsDataURL(f);
+    }
+    function editNamePrompt() {
+      const n = prompt("Enter new name:", state.me?.name || "");
+      if (n && n.trim()) { state.me.name = n.trim(); persist(); renderYou(); renderUpdates(); }
+    }
+    function editBackendPrompt() {
+      const u = prompt("Enter backend URL (default http://127.0.0.1:7870):", getBackendBase());
+      if (u !== null && state.me) { state.me.backend = u.trim() || DEFAULT_BACKEND; persist(); renderYou(); }
+    }
+    function resetSetup() {
+      localStorage.removeItem("rdx_me_v2");
+      state.me = null; state.obStep = 1; state.obTempDp = "";
+      checkOnboard();
     }
 
-    function closeSettings() {
-      document.getElementById("settings-screen").classList.remove("open");
-    }
-
-    function handleDpChange(e) {
-      const file = e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        state.me.dp = reader.result;
-        saveLocal();
-        document.getElementById("settings-dp-preview").outerHTML = avatarHTML(state.me.name || "ME", state.me.dp).replace('class="avatar"', 'class="avatar" id="settings-dp-preview" style="width:64px;height:64px;"');
-        renderStatus();
-      };
-      reader.readAsDataURL(file);
-    }
-
-    function saveSettings() {
-      state.me.name = document.getElementById("set-name").value.trim() || "My Account";
-      state.me.phone = document.getElementById("set-phone").value.trim();
-      state.me.backend = document.getElementById("set-backend").value.trim();
-      saveLocal();
-      renderContacts();
-      renderStatus();
-      closeSettings();
-    }
-
-    // Init
-    renderOwnerCard();
-    renderContacts();
-    renderStatus();
-    renderCalls();
+    checkOnboard();
+    renderAll();
+    pollBackend();
+    setInterval(pollBackend, 3000);
   </script>
 </body>
 </html>
